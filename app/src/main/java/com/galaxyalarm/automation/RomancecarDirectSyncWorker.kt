@@ -49,7 +49,7 @@ class RomancecarDirectSyncWorker(
         val now = System.currentTimeMillis()
         try {
             val response = withContext(Dispatchers.IO) {
-                readBookings(url, RomancecarAutomation.token(context))
+                readBookings(url, RomancecarAutomation.token(context), RomancecarAlarmImporter.pointAcks(context))
             }
             val body = JSONObject(response)
             if (!body.optBoolean("ok", false)) {
@@ -61,7 +61,16 @@ class RomancecarDirectSyncWorker(
             if (!RomancecarAlarmImporter.sync(app, events)) {
                 throw IllegalStateException("OS alarm scheduling failed")
             }
-            RomancecarDirectSyncSettings.recordSuccess(context, successCount)
+            RomancecarDirectSyncSettings.recordSuccess(context, successCount, romancecarPointNote(events, now))
+            // Tell the feed which audible alarms are now armed so a confirmation mail reaches the sender.
+            // A failure here never fails the sync; the next run reports again.
+            val acks = RomancecarAlarmImporter.pointAcks(context)
+            if (acks.isNotEmpty() && !RomancecarDirectSyncSettings.ackAlreadySent(context, acks)) {
+                runCatching {
+                    withContext(Dispatchers.IO) { readBookings(url, RomancecarAutomation.token(context), acks) }
+                    RomancecarDirectSyncSettings.recordAckSent(context, acks)
+                }.onFailure { if (it is CancellationException) throw it }
+            }
             Result.success()
         } catch (error: CancellationException) {
             throw error
@@ -72,7 +81,7 @@ class RomancecarDirectSyncWorker(
         }
     }
 
-    private fun readBookings(webAppUrl: String, token: String): String {
+    private fun readBookings(webAppUrl: String, token: String, acks: List<String> = emptyList()): String {
         val connection = URL(webAppUrl).openConnection() as HttpURLConnection
         return try {
             connection.requestMethod = "POST"
@@ -81,7 +90,7 @@ class RomancecarDirectSyncWorker(
             connection.instanceFollowRedirects = false
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            val bytes = JSONObject().put("token", token).toString().toByteArray(Charsets.UTF_8)
+            val bytes = pointRequestBody(token, acks).toByteArray(Charsets.UTF_8)
             connection.outputStream.use { it.write(bytes) }
 
             val status = connection.responseCode
@@ -135,6 +144,8 @@ class RomancecarDirectSyncWorker(
 
     companion object {
         private const val TAG = "RomancecarDirectSync"
+        /** Declared to the feed: this app rings audible point alarms (wake / important) itself. */
+        internal const val POINT_CAPABILITY = "point-kinds-1"
         private const val PERIODIC = "romancecar_direct_sync_periodic"
         private const val ONCE = "romancecar_direct_sync_once"
         private const val FOLLOW_UP = "romancecar_direct_sync_follow_up"
@@ -183,6 +194,20 @@ class RomancecarDirectSyncWorker(
     }
 }
 
+/**
+ * Request body for the feed. `capabilities` lets the feed withhold audible entries from an app that cannot
+ * ring them; `ack` lists the audible point alarms this app has armed ("kind|ringAtMs").
+ */
+internal fun pointRequestBody(token: String, acks: List<String>): String = JSONObject().put("token", token)
+    .put("capabilities", JSONArray().put(RomancecarDirectSyncWorker.POINT_CAPABILITY))
+    .put("ack", JSONArray().also { list ->
+        acks.take(10).forEach { entry ->
+            val parts = entry.split('|')
+            val ringAt = parts.getOrNull(1)?.toLongOrNull() ?: return@forEach
+            list.put(JSONObject().put("kind", parts[0]).put("ring_ms", ringAt))
+        }
+    }).toString()
+
 /** Parse and validate the whole feed before any alarms are modified. */
 internal fun romancecarEventsFromFeed(bookings: JSONArray, now: Long): Pair<List<RomancecarAlarmImporter.Event>, Int> {
     if (bookings.length() > 120) throw IllegalStateException("Unexpected booking count")
@@ -202,6 +227,13 @@ internal fun romancecarEventsFromBooking(booking: JSONObject, now: Long): List<R
     if (arrival <= 0L) throw IllegalStateException("Invalid arrival")
     if (station.isBlank() || station.length > 100) throw IllegalStateException("Invalid station")
     if (arrival <= now || arrival > now + 45L * 24L * 60L * 60_000L) return emptyList()
+    // A `kind` (Apps Script v7+) marks a self-addressed point event: its purpose, not its route, decides
+    // whether it rings. departure_* is ignored. Without `kind` the original rules below apply unchanged.
+    if (booking.has("kind") && !booking.isNull("kind")) {
+        val point = resolvePointKind(booking.optString("kind"), RomancecarAutomation.station(station))!!
+        return listOf(RomancecarAlarmImporter.Event(arrival, station, hotelDeadline = true,
+            kind = point.kind, kindFallback = point.fallback))
+    }
     if (!booking.has("departure_ms")) return listOf(RomancecarAlarmImporter.Event(arrival, station))
     val departure = booking.getLong("departure_ms")
     val departureStation = booking.getString("departure_station")
@@ -218,12 +250,24 @@ internal fun romancecarEventsFromBooking(booking: JSONObject, now: Long): List<R
     )
 }
 
+/** Up to three upcoming point events as readable lines, plus a warning when a kind was unknown. */
+internal fun romancecarPointNote(events: List<RomancecarAlarmImporter.Event>, now: Long): String? {
+    val points = events.filter { it.hotelDeadline && it.atMs - 180_000L > now }.sortedBy { it.atMs }
+    if (points.isEmpty()) return null
+    val lines = points.take(3).map { describePoint(it.kind, it.atMs - 180_000L, it.kindFallback) }
+    val unknown = points.count { it.kindFallback }
+    return (if (unknown > 0) listOf("警告: 未知の種別 ${unknown}件は音ありで登録") else emptyList())
+        .plus(lines).joinToString("\n")
+}
+
 object RomancecarDirectSyncSettings {
     private const val PREFERENCES = "romancecar_direct_sync"
     private const val URL = "script_url"
     private const val LAST_OK = "last_success"
     private const val LAST_ERROR = "last_error"
     private const val LAST_COUNT = "last_count"
+    private const val LAST_NOTE = "last_note"
+    private const val LAST_ACK_SENT = "last_ack_sent"
     private const val INSTANT_SYNC_ENABLED = "instant_sync_enabled"
     private const val LAST_NOTIFICATION_SYNC = "last_notification_sync_elapsed"
     private const val NOTIFICATION_DEBOUNCE_MS = 25_000L
@@ -266,11 +310,19 @@ object RomancecarDirectSyncSettings {
         return true
     }
 
-    fun recordSuccess(context: Context, count: Int) {
+    fun recordSuccess(context: Context, count: Int, note: String? = null) {
         prefs(context).edit()
             .putLong(LAST_OK, System.currentTimeMillis())
             .putInt(LAST_COUNT, count)
+            .apply { if (note == null) remove(LAST_NOTE) else putString(LAST_NOTE, note) }
             .remove(LAST_ERROR).apply()
+    }
+
+    fun ackAlreadySent(context: Context, acks: List<String>): Boolean =
+        prefs(context).getString(LAST_ACK_SENT, null) == acks.joinToString(",")
+
+    fun recordAckSent(context: Context, acks: List<String>) {
+        prefs(context).edit().putString(LAST_ACK_SENT, acks.joinToString(",")).apply()
     }
 
     fun recordFailure(context: Context, error: String) {
@@ -283,6 +335,7 @@ object RomancecarDirectSyncSettings {
         val error = prefs.getString(LAST_ERROR, null)
         if (error != null) return "前回同期エラー: $error"
         if (lastOk == 0L) return "未同期"
-        return "同期成功：${java.text.SimpleDateFormat("MM/dd HH:mm", java.util.Locale.JAPAN).format(java.util.Date(lastOk))}／予約 ${prefs.getInt(LAST_COUNT, 0)} 件"
+        val note = prefs.getString(LAST_NOTE, null)?.let { "\n$it" }.orEmpty()
+        return "同期成功：${java.text.SimpleDateFormat("MM/dd HH:mm", java.util.Locale.JAPAN).format(java.util.Date(lastOk))}／予約 ${prefs.getInt(LAST_COUNT, 0)} 件$note"
     }
 }

@@ -22,10 +22,20 @@ object RomancecarAlarmImporter {
     const val LEGACY_GROUP = "ロマンスカー（自動）"
     private const val PREFS = "romancecar_alarm_slots"
     private const val MANAGED = "managed_ids"
+    private const val POINT_ACKS = "point_acks"
     private const val HOTEL_MANAGED = "hotel_managed_ids"
     private const val HOTEL_TRAIN_SHARED = "hotel_train_shared_ids"
     private const val EVENING_MIGRATED = "move_existing_evening_slots_v228"
     private val importMutex = Mutex()
+
+    /**
+     * "kind|ringAtMs" of every audible point alarm that the last successful sync found armed with the OS.
+     * The worker reports these to the feed, which mails a confirmation, so the sender can verify the alarm.
+     */
+    fun pointAcks(context: Context): List<String> = runCatching {
+        val raw = JSONArray(context.getSharedPreferences(PREFS, 0).getString(POINT_ACKS, "[]") ?: "[]")
+        (0 until raw.length()).map { raw.getString(it) }
+    }.getOrDefault(emptyList())
 
     fun managedAlarmIds(context: Context): Set<Long> = context.getSharedPreferences(PREFS, 0)
         .getStringSet(MANAGED, emptySet()).orEmpty().mapNotNull { it.toLongOrNull() }.toSet()
@@ -35,10 +45,28 @@ object RomancecarAlarmImporter {
         val station: String,
         val departure: Boolean = false,
         val trainDepartureMs: Long? = if (departure) atMs else null,
+        /** True for every self-addressed point event (deadline / wake / important / notice). */
         val hotelDeadline: Boolean = false,
-    )
+        val kind: PointKind = PointKind.DEADLINE,
+        val kindFallback: Boolean = false,
+    ) {
+        /** Audible point events are handled apart from the silent train/hotel routing. */
+        val isSoundPoint: Boolean get() = hotelDeadline && kind.sound
+        val maxFutureMs: Long get() = if (hotelDeadline) kind.maxFutureMs else RomancecarAutomation.MAX_FUTURE_MS
+    }
 
     private val groupPattern = Regex("^(?:ロマ|ロマンスカー)\\s*(\\d{1,2})[:：](\\d{2})発$")
+
+    private fun clockOf(timestamp: Long): Pair<Int, Int> =
+        Calendar.getInstance().apply { timeInMillis = timestamp }
+            .let { it.get(Calendar.HOUR_OF_DAY) to it.get(Calendar.MINUTE) }
+
+    /** The reusable audible one-time slot of an audible point group. */
+    private fun soundSlotAlarm(alarms: List<AlarmItem>, groupId: Long, slot: Pair<Int, Int>): AlarmItem? =
+        alarms.filter {
+            it.groupId == groupId && it.hour == slot.first && it.minute == slot.second &&
+                it.weekdaysMask == 0 && it.soundMode == SoundMode.SOUND
+        }.sortedWith(compareByDescending<AlarmItem> { it.enabled }.thenBy { it.id }).firstOrNull()
 
     private fun departureTime(timestamp: Long): Pair<Int, Int> =
         Calendar.getInstance(TimeZone.getTimeZone("Asia/Tokyo")).apply { timeInMillis = timestamp }
@@ -90,7 +118,9 @@ object RomancecarAlarmImporter {
                 val isDeparture = entry.getBoolean(2)
                 Event(at, entry.getString(1), isDeparture,
                     entry.optLong(3, 0L).takeIf { it > 0L } ?: at.takeIf { isDeparture },
-                    entry.optBoolean(4, false))
+                    entry.optBoolean(4, false),
+                    PointKind.fromToken(entry.optString(5, "")) ?: PointKind.DEADLINE,
+                    entry.optBoolean(6, false))
             }
         }.getOrDefault(emptyList())
     }
@@ -133,7 +163,9 @@ object RomancecarAlarmImporter {
         migrateLocked(app, repository)
         val prefs = app.getSharedPreferences(PREFS, 0)
         val other = readEvents(app, if (source == "direct") "bridge" else "direct")
-        val upcoming = (events + other).filter { it.atMs > now && it.atMs <= now + 45L * 24 * 60 * 60_000 }
+        val allUpcoming = (events + other).filter { it.atMs > now && it.atMs <= now + 45L * 24 * 60 * 60_000 }
+        val soundPoints = allUpcoming.filter { it.isSoundPoint }
+        val upcoming = allUpcoming.filterNot { it.isSoundPoint }
         val groups = repository.getGroups().toMutableList()
         fun findTrainGroup(departure: Pair<Int, Int>) =
             groups.filter { groupDeparture(it.name) == departure }
@@ -216,7 +248,7 @@ object RomancecarAlarmImporter {
                         RomancecarAlarmSlots.isSilentOneTime(it)
                 }.sortedWith(compareByDescending<AlarmItem> { it.enabled }.thenBy { it.id }).firstOrNull()
             // Keep an already scheduled alarm during its final minute and while it is ringing.
-            if (trips.none { RomancecarAutomation.alarmTimestamp(it.atMs, now) != null }) {
+            if (trips.none { RomancecarAutomation.alarmTimestamp(it.atMs, now, it.maxFutureMs) != null }) {
                 if (trips.any { it.atMs - 180_000L <= now + 60_000L }) {
                     alarms.filter {
                         it.enabled && it.hour == slot.first && it.minute == slot.second &&
@@ -286,6 +318,72 @@ object RomancecarAlarmImporter {
             if (!trackHotel(id, hotel, newlyManaged)) return false
             if (!persistOwnership()) return false
         }
+        // Audible point events (起床 / 重要): never routed through the silent logic above. One reusable
+        // one-time SOUND alarm per kind and clock slot, found by group + HH:mm. Armed up to 23 h ahead.
+        val soundActive = mutableSetOf<Long>()
+        val pointAcks = sortedSetOf<String>()
+        fun ack(kind: PointKind, trips: List<Event>) = trips
+            .filter { RomancecarAutomation.alarmTimestamp(it.atMs, now, kind.maxFutureMs) != null }
+            .forEach { pointAcks += "${kind.token}|${it.atMs - 180_000L}" }
+        val ringingIds = com.galaxyalarm.ring.ActiveAlarms.stack.value.mapTo(mutableSetOf()) { it.alarmId }
+        for ((slotKey, trips) in soundPoints.groupBy { it.kind to clockOf(it.atMs - 180_000L) }) {
+            val (kind, slot) = slotKey
+            val due = trips.any { RomancecarAutomation.alarmTimestamp(it.atMs, now, kind.maxFutureMs) != null }
+            val known = groups.firstOrNull { it.name == kind.groupName }
+            if (!due) {
+                // Keep an armed alarm through its final minute and while it rings.
+                if (known != null && trips.any { it.atMs - 180_000L <= now + 60_000L }) {
+                    soundSlotAlarm(repository.getAlarms(), known.id, slot)?.let { soundActive += it.id }
+                }
+                continue
+            }
+            val groupId = known?.id ?: repository.addGroup(kind.groupName).also { id ->
+                repository.getGroup(id)?.let { groups.add(it) }
+            }
+            val current = soundSlotAlarm(repository.getAlarms(), groupId, slot)
+            val pending = current?.let { alarm -> repository.getAllScheduled().filter { it.alarmId == alarm.id } }.orEmpty()
+            if (current != null && current.enabled) {
+                val armed = pending.any {
+                    it.snoozeCount == 0 && it.triggerAtMillis > now && repository.hasSystemReservation(it)
+                }
+                if (armed || current.id in ringingIds || pending.any { it.snoozeCount > 0 }) {
+                    if (!repository.ensureGroupEnabledForActiveAlarm(current.id)) return false
+                    soundActive += current.id
+                    if (armed) ack(kind, trips)
+                    continue
+                }
+            }
+            val id = if (current != null) {
+                if (!repository.setAlarmEnabled(current.id, true)) return false
+                current.id
+            } else {
+                val result = repository.saveAlarmChecked(AlarmItem(
+                    groupId = groupId, label = "", hour = slot.first, minute = slot.second,
+                    weekdaysMask = 0, enabled = true, soundMode = SoundMode.SOUND, vibrationEnabled = true,
+                    vibrationPattern = VibrationPattern.LONG, snoozeEnabled = kind.snooze,
+                    maxSnoozeCount = if (kind.snooze) 3 else 0, autoStopMinutes = 5,
+                ))
+                if (result.scheduled) result.alarmId else result.duplicateOf?.takeIf {
+                    repository.setAlarmEnabled(it, true)
+                } ?: return false
+            }
+            soundActive += id
+            ack(kind, trips)
+            // An alarm the user already had switched on is never claimed or later disabled by this sync.
+            if (current?.enabled != true) managed += id
+            if (!persistOwnership()) return false
+        }
+        // Withdraw an audible alarm only while it is still waiting (its mail was removed before it was due).
+        // Never touch one that is due, ringing or snoozing: the feed drops an entry minutes after it rings.
+        val soundGroupIds = groups.filter { it.name in PointKind.soundGroupNames }.mapTo(mutableSetOf()) { it.id }
+        for (id in managed - activeIds - soundActive) {
+            val alarm = repository.getAlarm(id) ?: continue
+            if (alarm.groupId !in soundGroupIds || alarm.weekdaysMask != 0 ||
+                alarm.soundMode != SoundMode.SOUND || !alarm.enabled || id in ringingIds) continue
+            val waiting = repository.getAllScheduled().filter { it.alarmId == id }
+            if (waiting.any { it.snoozeCount > 0 || it.triggerAtMillis <= now + 90_000L }) continue
+            if (!repository.setAlarmEnabled(id, false)) return false
+        }
         // An arrival can still be upcoming after its departure alert has fired.
         // Keep the known departure route so its old slot can also leave the wrong group.
         for (departureMs in upcoming.mapNotNull(::trainDeparture).distinct().filter { it <= now }) {
@@ -313,9 +411,11 @@ object RomancecarAlarmImporter {
         val serialized = JSONArray()
         events.filter { it.atMs > now }.forEach {
             serialized.put(JSONArray().put(it.atMs).put(it.station).put(it.departure)
-                .put(it.trainDepartureMs ?: JSONObject.NULL).put(it.hotelDeadline))
+                .put(it.trainDepartureMs ?: JSONObject.NULL).put(it.hotelDeadline)
+                .put(it.kind.token).put(it.kindFallback))
         }
         prefs.edit().putString(source, serialized.toString())
+            .putString(POINT_ACKS, JSONArray().also { list -> pointAcks.forEach { list.put(it) } }.toString())
             .putStringSet(MANAGED, managed.intersect(keptIds).mapTo(mutableSetOf()) { it.toString() })
             .putStringSet(HOTEL_MANAGED, hotelManaged.intersect(keptIds).mapTo(mutableSetOf()) { it.toString() })
             .putStringSet(HOTEL_TRAIN_SHARED, hotelTrainShared.intersect(keptIds).mapTo(mutableSetOf()) { it.toString() }).commit()
