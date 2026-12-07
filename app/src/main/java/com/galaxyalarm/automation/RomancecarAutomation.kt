@@ -22,7 +22,7 @@ object RomancecarAutomation {
     private const val PREFS = "romancecar_automation"
     private const val SECRET = "secret"
     private const val THREE_MINUTES_MS = 3 * 60_000L
-    private const val MAX_FUTURE_MS = 12 * 60 * 60_000L
+    const val MAX_FUTURE_MS = 12 * 60 * 60_000L
     private const val MIN_LEAD_MS = 60_000L
 
     fun token(context: Context): String {
@@ -55,10 +55,12 @@ object RomancecarAutomation {
      * Reject timestamps outside the next 12 hours or mismatched local scheduling to
      * prevent a booking made days in advance from ringing on the wrong day.
      */
-    fun alarmTimestamp(arrivalAtMs: Long, now: Long = System.currentTimeMillis()): Long? {
+    fun alarmTimestamp(
+        arrivalAtMs: Long, now: Long = System.currentTimeMillis(), maxFutureMs: Long = MAX_FUTURE_MS,
+    ): Long? {
         if (arrivalAtMs <= THREE_MINUTES_MS) return null
         val alarmAt = arrivalAtMs - THREE_MINUTES_MS
-        if (alarmAt < now + MIN_LEAD_MS || alarmAt > now + MAX_FUTURE_MS) return null
+        if (alarmAt < now + MIN_LEAD_MS || alarmAt > now + maxFutureMs) return null
         return alarmAt
     }
 
