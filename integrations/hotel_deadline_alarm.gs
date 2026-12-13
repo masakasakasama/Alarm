@@ -45,6 +45,9 @@
  *     and reports back; this script then mails
  *       [ALARM-ACK] 削除 無料キャンセル期限 2026/12/14 23:30 (解除済み)
  *     or a "(未解除・…)" variant that says why. No such mail = not confirmed.
+ *   - If nothing was armed AND no registration mail (trash included) ever had that time and purpose, the
+ *     mail says "(要確認・一致する登録メールなし)" instead of a success: usually the delete mail carries the
+ *     ring time (23:30) instead of the written time (23:33).
  *   - A delete mail whose body cannot be read is answered with "[ALARM-ACK] 削除メールを読めません".
  *   - Keep the delete mail (do not trash it) until the time has passed.
  *   - The subject must NOT contain [HOTEL-DEADLINE-ALARM] (v8 and older would register it as an alarm).
@@ -68,11 +71,14 @@ var POINT_ALARM_DELETE_RESULTS_ = {
   kept: ['未解除・同時刻の登録が有効', 'この時刻の登録メールがまだ有効です（ラベルや目的が一致しない、または削除メールより新しい登録メール）。登録メールを確認してください。'],
   shared: ['未解除・別のアラームと共有', '同じ時刻・同じグループの別の予定（ロマンスカー等）が同じアラームを使っているため、OFFにしていません。'],
   manual: ['未解除・手動アラーム', '同じ時刻に名前付きの手動アラームがあるため、アプリは触っていません。不要なら本人がOFFにしてください。'],
+  // Not reported by the app: "absent" for a time no registration mail (not even a trashed one) ever had.
+  unmatched: ['要確認・一致する登録メールなし', 'この時刻・目的の登録メールが見つかりません（ゴミ箱を含む）。アプリにもこの時刻のアラームはありません。削除メールの時刻が登録メールと違う可能性があります。アプリに表示される時刻は、メールに書いた時刻の3分前です。登録メールの2行をそのままコピーして送り直してください。'],
 };
 var POINT_ALARM_MAX_AHEAD_MS_ = 45 * 24 * 60 * 60 * 1000;
 var POINT_ALARM_APP_CAN_RING_ = false;
 var POINT_ALARM_APP_CAN_DELETE_ = false;
 var POINT_ALARM_DELETIONS_CACHE_ = null;
+var POINT_ALARM_EVER_REGISTERED_CACHE_ = null;
 
 function pointAlarmKindOf_(text) {
   var token = String(text || '').normalize('NFKC').trim().split(/\s+/)[0] || '';
@@ -123,6 +129,23 @@ function pointAlarmMessages_(tag) {
   return out;
 }
 
+/** {arrivalMs, kind} of every registration mail in the lookback, trashed ones included. Read at most once. */
+function pointAlarmEverRegistered_() {
+  if (POINT_ALARM_EVER_REGISTERED_CACHE_) return POINT_ALARM_EVER_REGISTERED_CACHE_;
+  var out = [];
+  GmailApp.search('from:me to:me subject:"' + POINT_ALARM_TAG_ + '" newer_than:' + POINT_ALARM_LOOKBACK_ + ' in:anywhere',
+    0, POINT_ALARM_MAX_THREADS_).forEach(function (thread) {
+    thread.getMessages().forEach(function (message) {
+      var subject = message.getSubject();
+      if (subject.indexOf(POINT_ALARM_TAG_) < 0 || subject.indexOf(POINT_ALARM_DELETE_TAG_) >= 0) return;
+      var parsed = pointAlarmParseBody_(message.getPlainBody());
+      if (parsed) out.push({arrivalMs: parsed.arrivalMs, kind: parsed.kind});
+    });
+  });
+  POINT_ALARM_EVER_REGISTERED_CACHE_ = out;
+  return out;
+}
+
 /** Delete mails, read once per request. {valid: [...], invalid: [{id, subject}]} */
 function pointAlarmDeletions_() {
   if (POINT_ALARM_DELETIONS_CACHE_) return POINT_ALARM_DELETIONS_CACHE_;
@@ -159,6 +182,7 @@ function pointAlarmHandleRequest_(request) {
   POINT_ALARM_APP_CAN_RING_ = false;
   POINT_ALARM_APP_CAN_DELETE_ = false;
   POINT_ALARM_DELETIONS_CACHE_ = null;
+  POINT_ALARM_EVER_REGISTERED_CACHE_ = null;
   try {
     var capabilities = request && request.capabilities;
     var declared = function (name) { return Array.isArray(capabilities) && capabilities.indexOf(name) >= 0; };
@@ -216,15 +240,31 @@ function pointAlarmSendDeleteAcks_(list) {
     var atMs = Number(ack && ack.at_ms);
     if (!POINT_ALARM_KIND_LABELS_.hasOwnProperty(kind) || !POINT_ALARM_DELETE_RESULTS_.hasOwnProperty(result)) return;
     if (!isFinite(atMs) || atMs < now - 60 * 60 * 1000 || atMs > now + POINT_ALARM_MAX_AHEAD_MS_) return;
+    if (result === 'unmatched') return; // only this script decides that
     var cleared = result === 'disabled' || result === 'absent';
     var key = 'del|' + kind + '|' + atMs + '|' + (cleared ? 'cleared' : result);
     if (log.sent[key]) return;
+    var sameKind = function (registration) { return kind === 'any' || registration.kind === kind; };
+    var hint = '';
+    // "Nothing was armed" is only a success if this time was ever registered; a wrong time (23:30 written for
+    // a 23:33 registration) would otherwise read as cleared while the real alarm stays.
+    if (result === 'absent' && !pointAlarmEverRegistered_().some(function (registration) {
+      return registration.arrivalMs === atMs && sameKind(registration);
+    })) {
+      result = 'unmatched';
+      var near = pointAlarmEverRegistered_().filter(function (registration) {
+        return sameKind(registration) && registration.arrivalMs !== atMs && Math.abs(registration.arrivalMs - atMs) <= 60 * 60 * 1000;
+      }).map(function (registration) {
+        return Utilities.formatDate(new Date(registration.arrivalMs), 'Asia/Tokyo', 'yyyy/MM/dd HH:mm');
+      });
+      if (near.length) hint = '\n近い時刻の登録メール（書いた時刻）: ' + near.filter(function (v, i, a) { return a.indexOf(v) === i; }).join(', ');
+    }
     var ringAt = Utilities.formatDate(new Date(atMs - 3 * 60 * 1000), 'Asia/Tokyo', 'yyyy/MM/dd HH:mm');
     var written = Utilities.formatDate(new Date(atMs), 'Asia/Tokyo', 'HH:mm');
     var text = POINT_ALARM_DELETE_RESULTS_[result];
     GmailApp.sendEmail(me, POINT_ALARM_ACK_TAG_ + ' 削除 ' + POINT_ALARM_KIND_LABELS_[kind] + ' ' + ringAt + ' (' + text[0] + ')',
       text[1] + '\n種別: ' + POINT_ALARM_KIND_LABELS_[kind] + '\n鳴る予定だった時刻: ' + ringAt +
-      ' JST（メールに書いた時刻 ' + written + '）');
+      ' JST（メールに書いた時刻 ' + written + '）' + hint);
     log.sent[key] = atMs;
   });
   log.save();

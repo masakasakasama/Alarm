@@ -32,7 +32,8 @@ const context = vm.createContext({
       if (!tag || tag.startsWith('GALAXY-ALARM-TEST')) return [];
       // Gmail tokenises subject searches: "[ALARM-DELETE]" also finds subjects that merely contain the words.
       const words = tag.replace(/[[\]]/g, '').split('-');
-      return mails.filter(m => !m.trash && words.every(w => m.subject.toUpperCase().includes(w)))
+      const anywhere = query.includes('in:anywhere');
+      return mails.filter(m => (anywhere || !m.trash) && words.every(w => m.subject.toUpperCase().includes(w)))
         .map(m => ({getMessages: () => [message(m)]}));
     },
     sendEmail(to, subject, body) { sentMails.push({to, subject, body}); },
@@ -151,6 +152,7 @@ post({delete_ack: [{kind: 'deadline', at_ms: at, result: 'absent'}]});
 assert.equal(sentMails.length, 1);
 // a not-cleared state is reported, and its later clearing is still reported for a fresh deletion
 const at2 = jst(2026, 12, 15, 23, 33);
+selfMail('[HOTEL-DEADLINE-ALARM] HOTEL E', body('2026/12/15', '23:33 HOTEL E → 23:33 無料キャンセル期限'), now - 90 * minute, true);
 post({delete_ack: [{kind: 'deadline', at_ms: at2, result: 'kept'}]});
 post({delete_ack: [{kind: 'deadline', at_ms: at2, result: 'absent'}]});
 assert.deepEqual(sentMails.slice(1).map(m => m.subject), [
@@ -167,6 +169,35 @@ assert.equal(sentMails.length, 0);
 post({ack: [{kind: 'wake', ring_ms: jst(2026, 12, 14, 7, 0)}]});
 assert.deepEqual(sentMails.map(m => m.subject), ['[ALARM-ACK] 起床 2026/12/14 07:00 (音あり・登録済み)']);
 console.log('PASS: delete confirmations, deduplication, capability gating, registration acks');
+
+// --- the 23:30 mistake: the delete mail carries the ring time, not the written time -----------------
+reset();
+selfMail('[HOTEL-DEADLINE-ALARM] HOTEL TOHKAI', body('2026/12/14', '23:33 HOTEL TOHKAI → 23:33 無料キャンセル期限'));
+selfMail('[ALARM-DELETE] HOTEL TOHKAI', body('2026/12/14', '23:30 HOTEL TOHKAI → 23:30 無料キャンセル期限'));
+feed = post();
+assert.equal(feed.bookings.length, 1, 'a wrong-time delete must not remove the 23:33 registration');
+assert.deepEqual(feed.deletions, [{kind: 'deadline', at_ms: jst(2026, 12, 14, 23, 30)}]);
+// the app finds nothing armed at 23:27 and says "absent"; that must not read as a success
+post({delete_ack: [{kind: 'deadline', at_ms: jst(2026, 12, 14, 23, 30), result: 'absent'}]});
+assert.equal(sentMails.length, 1);
+assert.equal(sentMails[0].subject, '[ALARM-ACK] 削除 無料キャンセル期限 2026/12/14 23:27 (要確認・一致する登録メールなし)');
+assert.ok(sentMails[0].body.includes('2026/12/14 23:33'), 'the mail names the registration time that was meant');
+// the corrected delete mail clears the real one
+selfMail('[ALARM-DELETE] HOTEL TOHKAI 訂正', body('2026/12/14', '23:33 HOTEL TOHKAI → 23:33 無料キャンセル期限'));
+assert.deepEqual(post().bookings, []);
+post({delete_ack: [{kind: 'deadline', at_ms: jst(2026, 12, 14, 23, 33), result: 'disabled'}]});
+assert.equal(sentMails[1].subject, '[ALARM-ACK] 削除 無料キャンセル期限 2026/12/14 23:30 (解除済み)');
+// the incident order: registration already trashed, then a correct delete -> nothing armed is a real success
+reset();
+selfMail('[HOTEL-DEADLINE-ALARM] HOTEL TOHKAI', body('2026/12/14', '23:33 HOTEL TOHKAI → 23:33 無料キャンセル期限'), now - 90 * minute, true);
+selfMail('[ALARM-DELETE] HOTEL TOHKAI', body('2026/12/14', '23:33 HOTEL TOHKAI → 23:33 無料キャンセル期限'));
+post({delete_ack: [{kind: 'deadline', at_ms: jst(2026, 12, 14, 23, 33), result: 'absent'}]});
+assert.equal(sentMails[0].subject, '[ALARM-ACK] 削除 無料キャンセル期限 2026/12/14 23:30 (解除済み・未登録だった)');
+// the app can never claim "unmatched" itself
+reset();
+post({delete_ack: [{kind: 'deadline', at_ms: jst(2026, 12, 14, 23, 33), result: 'unmatched'}]});
+assert.equal(sentMails.length, 0);
+console.log('PASS: a delete mail with the wrong time is flagged, never reported as cleared');
 
 // --- an unreadable delete mail is answered once, and the answer is not a delete mail ---------------
 reset();
