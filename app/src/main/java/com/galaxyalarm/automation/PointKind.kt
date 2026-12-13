@@ -67,5 +67,37 @@ fun describePoint(kind: PointKind, ringAtMs: Long, fallback: Boolean): String {
     return "${format.format(Date(ringAtMs))} $name（$sound）"
 }
 
+/**
+ * Kinds a feed deletion ("kind" of an [ALARM-DELETE] mail) applies to. "any", or a word this app does not
+ * know, covers every kind: a deletion only ever touches the one instant it names.
+ */
+fun pointKindsForDeletion(token: String?): Set<PointKind> =
+    PointKind.fromToken(token)?.let { setOf(it) } ?: PointKind.values().toSet()
+
+/** Result of an explicit deletion, as reported back to the feed (which mails the confirmation). */
+object DeletionResult {
+    const val DISABLED = "disabled"   // was armed, now switched off
+    const val ABSENT = "absent"       // nothing was armed for that instant
+    const val KEPT = "kept"           // the feed still lists a registration for that instant
+    const val SHARED = "shared"       // the slot also serves another active event, left on
+    const val MANUAL = "manual"       // a named manual alarm at that instant, never touched
+
+    fun label(result: String): String = when (result) {
+        DISABLED -> "解除済み"
+        ABSENT -> "解除済み（未登録だった）"
+        KEPT -> "未解除: 同時刻の登録が有効"
+        SHARED -> "未解除: 別アラームと共有"
+        MANUAL -> "未解除: 手動アラーム"
+        else -> result
+    }
+}
+
+/** One status line per deletion: "削除 12/14 23:30 無料キャンセル期限 → 解除済み". */
+fun describeDeletion(token: String, atMs: Long, result: String): String {
+    val format = SimpleDateFormat("MM/dd HH:mm", Locale.JAPAN).apply { timeZone = TimeZone.getTimeZone("Asia/Tokyo") }
+    val name = PointKind.fromToken(token)?.label ?: "全種別"
+    return "削除 ${format.format(Date(atMs - 180_000L))} $name → ${DeletionResult.label(result)}"
+}
+
 private const val HOUR_MS = 60L * 60_000L
 private const val POINT_HORIZON_MS = 23L * HOUR_MS

@@ -49,7 +49,8 @@ class RomancecarDirectSyncWorker(
         val now = System.currentTimeMillis()
         try {
             val response = withContext(Dispatchers.IO) {
-                readBookings(url, RomancecarAutomation.token(context), RomancecarAlarmImporter.pointAcks(context))
+                readBookings(url, RomancecarAutomation.token(context), RomancecarAlarmImporter.pointAcks(context),
+                    RomancecarAlarmImporter.deleteAcks(context))
             }
             val body = JSONObject(response)
             if (!body.optBoolean("ok", false)) {
@@ -58,17 +59,22 @@ class RomancecarDirectSyncWorker(
             val bookings = body.optJSONArray("bookings") ?: throw IllegalStateException("bookings missing")
             val app = context as AlarmApplication
             val (events, successCount) = romancecarEventsFromFeed(bookings, now)
-            if (!RomancecarAlarmImporter.sync(app, events)) {
+            // Older feeds (Apps Script v8 and before) send no `deletions`: nothing is deleted explicitly.
+            val deletions = alarmDeletionsFromFeed(body.optJSONArray("deletions"), now)
+            if (!RomancecarAlarmImporter.sync(app, events, deletions)) {
                 throw IllegalStateException("OS alarm scheduling failed")
             }
-            RomancecarDirectSyncSettings.recordSuccess(context, successCount, romancecarPointNote(events, now))
-            // Tell the feed which audible alarms are now armed so a confirmation mail reaches the sender.
-            // A failure here never fails the sync; the next run reports again.
+            val deleteAcks = RomancecarAlarmImporter.deleteAcks(context)
+            RomancecarDirectSyncSettings.recordSuccess(context, successCount,
+                romancecarStatusNote(romancecarPointNote(events, now), deleteAcks))
+            // Tell the feed which audible alarms are now armed, and what became of each deletion, so a
+            // confirmation mail reaches the sender. A failure here never fails the sync; the next run reports again.
             val acks = RomancecarAlarmImporter.pointAcks(context)
-            if (acks.isNotEmpty() && !RomancecarDirectSyncSettings.ackAlreadySent(context, acks)) {
+            val reported = acks + deleteAcks.map { "del:$it" }
+            if (reported.isNotEmpty() && !RomancecarDirectSyncSettings.ackAlreadySent(context, reported)) {
                 runCatching {
-                    withContext(Dispatchers.IO) { readBookings(url, RomancecarAutomation.token(context), acks) }
-                    RomancecarDirectSyncSettings.recordAckSent(context, acks)
+                    withContext(Dispatchers.IO) { readBookings(url, RomancecarAutomation.token(context), acks, deleteAcks) }
+                    RomancecarDirectSyncSettings.recordAckSent(context, reported)
                 }.onFailure { if (it is CancellationException) throw it }
             }
             Result.success()
@@ -81,7 +87,9 @@ class RomancecarDirectSyncWorker(
         }
     }
 
-    private fun readBookings(webAppUrl: String, token: String, acks: List<String> = emptyList()): String {
+    private fun readBookings(
+        webAppUrl: String, token: String, acks: List<String> = emptyList(), deleteAcks: List<String> = emptyList(),
+    ): String {
         val connection = URL(webAppUrl).openConnection() as HttpURLConnection
         return try {
             connection.requestMethod = "POST"
@@ -90,7 +98,7 @@ class RomancecarDirectSyncWorker(
             connection.instanceFollowRedirects = false
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            val bytes = pointRequestBody(token, acks).toByteArray(Charsets.UTF_8)
+            val bytes = pointRequestBody(token, acks, deleteAcks).toByteArray(Charsets.UTF_8)
             connection.outputStream.use { it.write(bytes) }
 
             val status = connection.responseCode
@@ -146,6 +154,8 @@ class RomancecarDirectSyncWorker(
         private const val TAG = "RomancecarDirectSync"
         /** Declared to the feed: this app rings audible point alarms (wake / important) itself. */
         internal const val POINT_CAPABILITY = "point-kinds-1"
+        /** Declared to the feed: this app applies `deletions` and reports them in `delete_ack`. */
+        internal const val DELETE_CAPABILITY = "alarm-delete-1"
         private const val PERIODIC = "romancecar_direct_sync_periodic"
         private const val ONCE = "romancecar_direct_sync_once"
         private const val FOLLOW_UP = "romancecar_direct_sync_follow_up"
@@ -196,17 +206,60 @@ class RomancecarDirectSyncWorker(
 
 /**
  * Request body for the feed. `capabilities` lets the feed withhold audible entries from an app that cannot
- * ring them; `ack` lists the audible point alarms this app has armed ("kind|ringAtMs").
+ * ring them; `ack` lists the audible point alarms this app has armed ("kind|ringAtMs"); `delete_ack` the
+ * outcome of each deletion ("kind|atMs|result").
  */
-internal fun pointRequestBody(token: String, acks: List<String>): String = JSONObject().put("token", token)
-    .put("capabilities", JSONArray().put(RomancecarDirectSyncWorker.POINT_CAPABILITY))
-    .put("ack", JSONArray().also { list ->
-        acks.take(10).forEach { entry ->
-            val parts = entry.split('|')
-            val ringAt = parts.getOrNull(1)?.toLongOrNull() ?: return@forEach
-            list.put(JSONObject().put("kind", parts[0]).put("ring_ms", ringAt))
+internal fun pointRequestBody(token: String, acks: List<String>, deleteAcks: List<String> = emptyList()): String =
+    JSONObject().put("token", token)
+        .put("capabilities", JSONArray().put(RomancecarDirectSyncWorker.POINT_CAPABILITY)
+            .put(RomancecarDirectSyncWorker.DELETE_CAPABILITY))
+        .put("ack", JSONArray().also { list ->
+            acks.take(10).forEach { entry ->
+                val parts = entry.split('|')
+                val ringAt = parts.getOrNull(1)?.toLongOrNull() ?: return@forEach
+                list.put(JSONObject().put("kind", parts[0]).put("ring_ms", ringAt))
+            }
+        })
+        .put("delete_ack", JSONArray().also { list ->
+            deleteAcks.take(30).forEach { entry ->
+                val parts = entry.split('|')
+                val atMs = parts.getOrNull(1)?.toLongOrNull() ?: return@forEach
+                val result = parts.getOrNull(2) ?: return@forEach
+                list.put(JSONObject().put("kind", parts[0]).put("at_ms", atMs).put("result", result))
+            }
+        }).toString()
+
+/**
+ * Validate the feed's `deletions` ([ALARM-DELETE] mails) before anything is changed. A malformed entry fails
+ * the whole sync, like a malformed booking: a deletion is never silently dropped. Past ones are skipped.
+ */
+internal fun alarmDeletionsFromFeed(list: JSONArray?, now: Long): List<RomancecarAlarmImporter.Deletion> {
+    if (list == null) return emptyList()
+    if (list.length() > 60) throw IllegalStateException("Unexpected deletion count")
+    val deletions = mutableListOf<RomancecarAlarmImporter.Deletion>()
+    for (index in 0 until list.length()) {
+        val entry = list.getJSONObject(index)
+        val atMs = entry.getLong("at_ms")
+        val token = entry.getString("kind").trim().lowercase(java.util.Locale.ROOT)
+        if (atMs <= 0L) throw IllegalStateException("Invalid deletion time")
+        if (token.isEmpty() || token.length > 20 || !token.all { it in 'a'..'z' }) {
+            throw IllegalStateException("Invalid deletion kind")
         }
-    }).toString()
+        if (atMs - 180_000L <= now || atMs > now + 45L * 24L * 60L * 60_000L) continue
+        deletions += RomancecarAlarmImporter.Deletion(atMs, token, pointKindsForDeletion(token))
+    }
+    return deletions
+}
+
+/** Point lines first, then one line per deletion, for the sync status screen. */
+internal fun romancecarStatusNote(pointNote: String?, deleteAcks: List<String>): String? {
+    val deletionLines = deleteAcks.mapNotNull { entry ->
+        val parts = entry.split('|')
+        val atMs = parts.getOrNull(1)?.toLongOrNull() ?: return@mapNotNull null
+        describeDeletion(parts[0], atMs, parts.getOrNull(2) ?: return@mapNotNull null)
+    }
+    return (listOfNotNull(pointNote) + deletionLines).joinToString("\n").ifEmpty { null }
+}
 
 /** Parse and validate the whole feed before any alarms are modified. */
 internal fun romancecarEventsFromFeed(bookings: JSONArray, now: Long): Pair<List<RomancecarAlarmImporter.Event>, Int> {

@@ -3,7 +3,9 @@ package com.galaxyalarm.automation
 import android.content.Context
 import com.galaxyalarm.data.repo.AlarmRepository
 import com.galaxyalarm.AlarmApplication
+import com.galaxyalarm.data.entity.AlarmGroup
 import com.galaxyalarm.data.entity.AlarmItem
+import com.galaxyalarm.data.entity.ScheduledOccurrence
 import com.galaxyalarm.data.model.SoundMode
 import com.galaxyalarm.data.model.VibrationPattern
 import com.galaxyalarm.widget.NextAlarmWidgetProvider
@@ -23,6 +25,7 @@ object RomancecarAlarmImporter {
     private const val PREFS = "romancecar_alarm_slots"
     private const val MANAGED = "managed_ids"
     private const val POINT_ACKS = "point_acks"
+    private const val DELETE_ACKS = "delete_acks"
     private const val HOTEL_MANAGED = "hotel_managed_ids"
     private const val HOTEL_TRAIN_SHARED = "hotel_train_shared_ids"
     private const val EVENING_MIGRATED = "move_existing_evening_slots_v228"
@@ -34,6 +37,15 @@ object RomancecarAlarmImporter {
      */
     fun pointAcks(context: Context): List<String> = runCatching {
         val raw = JSONArray(context.getSharedPreferences(PREFS, 0).getString(POINT_ACKS, "[]") ?: "[]")
+        (0 until raw.length()).map { raw.getString(it) }
+    }.getOrDefault(emptyList())
+
+    /**
+     * "kind|atMs|result" for every deletion the last direct sync processed ([DeletionResult]). The worker
+     * reports these to the feed, which mails one confirmation per deletion.
+     */
+    fun deleteAcks(context: Context): List<String> = runCatching {
+        val raw = JSONArray(context.getSharedPreferences(PREFS, 0).getString(DELETE_ACKS, "[]") ?: "[]")
         (0 until raw.length()).map { raw.getString(it) }
     }.getOrDefault(emptyList())
 
@@ -53,6 +65,31 @@ object RomancecarAlarmImporter {
         /** Audible point events are handled apart from the silent train/hotel routing. */
         val isSoundPoint: Boolean get() = hotelDeadline && kind.sound
         val maxFutureMs: Long get() = if (hotelDeadline) kind.maxFutureMs else RomancecarAutomation.MAX_FUTURE_MS
+    }
+
+    /**
+     * An explicit [ALARM-DELETE] order from the feed: switch off the point alarm that would ring at
+     * [atMs] - 3 min for any of [kinds]. It never creates or enables anything.
+     */
+    data class Deletion(val atMs: Long, val token: String, val kinds: Set<PointKind>) {
+        val ringAtMs: Long get() = atMs - 180_000L
+    }
+
+    /** Enabled one-time alarms of the deletion's groups that the OS will fire exactly at its instant. */
+    private fun deletionTargets(
+        deletion: Deletion, groups: List<AlarmGroup>, alarms: List<AlarmItem>, scheduled: List<ScheduledOccurrence>,
+    ): List<AlarmItem> {
+        val slot = clockOf(deletion.ringAtMs)
+        val names = deletion.kinds.mapTo(mutableSetOf()) { it.groupName }
+        val groupIds = groups.filter { it.name in names }.mapTo(mutableSetOf()) { it.id }
+        return alarms.filter { alarm ->
+            alarm.enabled && alarm.groupId in groupIds && alarm.weekdaysMask == 0 &&
+                alarm.hour == slot.first && alarm.minute == slot.second &&
+                scheduled.any {
+                    it.alarmId == alarm.id && it.snoozeCount == 0 &&
+                        kotlin.math.abs(it.triggerAtMillis - deletion.ringAtMs) < 60_000L
+                }
+        }
     }
 
     private val groupPattern = Regex("^(?:ロマ|ロマンスカー)\\s*(\\d{1,2})[:：](\\d{2})発$")
@@ -82,15 +119,15 @@ object RomancecarAlarmImporter {
     private fun autoCreatesDepartureGroup(departure: Pair<Int, Int>?): Boolean =
         departure == (8 to 11) || departure == (8 to 31)
 
-    suspend fun sync(app: AlarmApplication, events: List<Event>): Boolean {
-        val ok = sync(app, app.container.repository, events)
+    suspend fun sync(app: AlarmApplication, events: List<Event>, deletions: List<Deletion> = emptyList()): Boolean {
+        val ok = sync(app, app.container.repository, events, deletions = deletions)
         if (ok) NextAlarmWidgetProvider.refresh(app)
         return ok
     }
 
     internal suspend fun sync(context: Context, repository: AlarmRepository, events: List<Event>,
-        now: Long = System.currentTimeMillis()): Boolean =
-        importMutex.withLock { reconcile(context, repository, events, "direct", now) }
+        now: Long = System.currentTimeMillis(), deletions: List<Deletion> = emptyList()): Boolean =
+        importMutex.withLock { reconcile(context, repository, events, "direct", now, deletions) }
 
     /** MacroDroid supplies one event at a time; retain its other upcoming arrivals. */
     suspend fun import(
@@ -157,10 +194,20 @@ object RomancecarAlarmImporter {
 
     private suspend fun reconcile(
         app: Context, repository: AlarmRepository, events: List<Event>, source: String,
-        now: Long = System.currentTimeMillis(),
+        now: Long = System.currentTimeMillis(), deletions: List<Deletion> = emptyList(),
     ): Boolean {
         if (events.size > 240 || events.any { it.station.isBlank() || it.station.length > 100 }) return false
+        if (deletions.size > 60) return false
         migrateLocked(app, repository)
+        // Deletions that still lie ahead, and which of them had an armed alarm before this sync touched anything
+        // (the ordinary drop-out below may already switch some off; that still counts as "disabled").
+        val pendingDeletions = deletions.filter { it.ringAtMs > now }.distinctBy { it.token to it.atMs }
+        val armedBeforeDeletion = if (pendingDeletions.isEmpty()) emptyMap() else {
+            val startGroups = repository.getGroups()
+            val startAlarms = repository.getAlarms()
+            val startScheduled = repository.getAllScheduled()
+            pendingDeletions.associateWith { deletionTargets(it, startGroups, startAlarms, startScheduled).isNotEmpty() }
+        }
         val prefs = app.getSharedPreferences(PREFS, 0)
         val other = readEvents(app, if (source == "direct") "bridge" else "direct")
         val allUpcoming = (events + other).filter { it.atMs > now && it.atMs <= now + 45L * 24 * 60 * 60_000 }
@@ -407,6 +454,37 @@ object RomancecarAlarmImporter {
             if (destination != null && destination != alarm.groupId &&
                 !repository.moveAlarmToGroup(id, destination)) return false
         }
+        // Explicit deletions ([ALARM-DELETE] mails). The feed has already dropped the deleted registrations; here
+        // the alarm for that exact instant is switched off at once, even inside the last 90 seconds and even if
+        // this app never claimed it, unless something still needs it. Each outcome is reported back.
+        val deletionReports = mutableListOf<String>()
+        for (deletion in pendingDeletions) {
+            val stillListed = allUpcoming.any {
+                it.hotelDeadline && it.kind in deletion.kinds && kotlin.math.abs(it.atMs - deletion.atMs) < 60_000L
+            }
+            val result = if (stillListed) DeletionResult.KEPT else {
+                val armed = deletionTargets(deletion, groups, repository.getAlarms(), repository.getAllScheduled())
+                // A named alarm this app never claimed is the user's own: never touched.
+                val manual = armed.filter { it.label.isNotBlank() && it.id !in managed && it.id !in hotelManaged }
+                    .mapTo(mutableSetOf()) { it.id }
+                // A slot that another live event (a train, another purpose) still needs stays on.
+                val shared = armed.filter { it.id !in manual && (it.id in activeIds || it.id in soundActive) }
+                    .mapTo(mutableSetOf()) { it.id }
+                for (alarm in armed.filter { it.id !in manual && it.id !in shared }) {
+                    if (!repository.setAlarmEnabled(alarm.id, false)) return false
+                }
+                val remaining = deletionTargets(deletion, groups, repository.getAlarms(), repository.getAllScheduled())
+                    .mapTo(mutableSetOf()) { it.id }
+                when {
+                    remaining.isEmpty() ->
+                        if (armedBeforeDeletion[deletion] == true) DeletionResult.DISABLED else DeletionResult.ABSENT
+                    remaining.any { it in shared } -> DeletionResult.SHARED
+                    remaining.all { it in manual } -> DeletionResult.MANUAL
+                    else -> return false // switched off but still armed: fail the sync and retry
+                }
+            }
+            deletionReports += "${deletion.token}|${deletion.atMs}|$result"
+        }
         val keptIds = repository.getAlarms().mapTo(mutableSetOf()) { it.id }
         val serialized = JSONArray()
         events.filter { it.atMs > now }.forEach {
@@ -416,6 +494,10 @@ object RomancecarAlarmImporter {
         }
         prefs.edit().putString(source, serialized.toString())
             .putString(POINT_ACKS, JSONArray().also { list -> pointAcks.forEach { list.put(it) } }.toString())
+            .apply {
+                // Only the direct feed carries deletions; a MacroDroid import must not erase their reports.
+                if (source == "direct") putString(DELETE_ACKS, JSONArray().also { list -> deletionReports.forEach { list.put(it) } }.toString())
+            }
             .putStringSet(MANAGED, managed.intersect(keptIds).mapTo(mutableSetOf()) { it.toString() })
             .putStringSet(HOTEL_MANAGED, hotelManaged.intersect(keptIds).mapTo(mutableSetOf()) { it.toString() })
             .putStringSet(HOTEL_TRAIN_SHARED, hotelTrainShared.intersect(keptIds).mapTo(mutableSetOf()) { it.toString() }).commit()
