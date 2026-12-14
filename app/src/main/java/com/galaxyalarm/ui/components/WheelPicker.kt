@@ -30,14 +30,13 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.galaxyalarm.ui.theme.Accent
-import com.galaxyalarm.ui.theme.AmColor
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -45,8 +44,9 @@ import kotlin.math.roundToInt
 internal fun Modifier.pickerBand(height: Dp = 42.dp) = drawWithCache {
     val h = height.toPx()
     val top = (size.height - h) / 2f
-    val wash = Brush.horizontalGradient(
-        listOf(Accent.copy(alpha = .075f), Accent.copy(alpha = .18f), Accent.copy(alpha = .075f))
+    val wash = Brush.verticalGradient(
+        listOf(Color(0xFF2E4862), Color(0xFF1E344C), Color(0xFF152A43), Color(0xFF213751)),
+        startY = top, endY = top + h,
     )
     onDrawBehind {
         drawRoundRect(
@@ -70,7 +70,6 @@ fun WheelPicker(
     loop: Boolean = true,
     visibleCount: Int = 5,
     itemHeight: Dp = 42.dp,
-    showBand: Boolean = true,
     onSelectedIndex: (Int) -> Unit,
 ) {
     val realCount = items.size
@@ -101,7 +100,6 @@ fun WheelPicker(
         modifier = modifier.height(itemHeight * visibleCount),
         contentAlignment = Alignment.Center
     ) {
-        if (showBand) Box(Modifier.fillMaxWidth().height(itemHeight).pickerBand(itemHeight))
         LazyColumn(
             state = listState,
             flingBehavior = flingBehavior,
@@ -124,9 +122,9 @@ fun WheelPicker(
                 ) {
                     Text(
                         text = value,
-                        fontSize = if (distance == 0) 26.sp else 22.sp,
+                        fontSize = if (distance == 0) 30.sp else 21.sp,
                         fontWeight = if (distance == 0) FontWeight.Bold else FontWeight.Normal,
-                        color = if (distance == 0) AmColor else MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
+                        color = if (distance == 0) Color.White else MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
                         textAlign = TextAlign.Center
                     )
                 }
@@ -164,11 +162,11 @@ fun WheelTimePicker(
     }
 
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth(.77f).pickerBand(48.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        WheelPicker(hours, hIndex, Modifier.width(64.dp), loop = true) { newH ->
+        WheelPicker(hours, hIndex, Modifier.weight(1f), loop = true, visibleCount = 3, itemHeight = 48.dp) { newH ->
             val prev = hIndex
             hIndex = newH
             if ((prev == 10 && newH == 11) || (prev == 11 && newH == 10)) {
@@ -178,10 +176,10 @@ fun WheelTimePicker(
         }
         Text(":", fontSize = 26.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = 2.dp))
-        WheelPicker(minutes, mIndex, Modifier.width(64.dp), loop = true) { mIndex = it; emit() }
+        WheelPicker(minutes, mIndex, Modifier.weight(1f), loop = true, visibleCount = 3, itemHeight = 48.dp) { mIndex = it; emit() }
         Spacer(Modifier.width(10.dp))
         key(apIndex) {
-            WheelPicker(ampm, apIndex, Modifier.width(64.dp), loop = false) { apIndex = it; emit() }
+            WheelPicker(ampm, apIndex, Modifier.weight(1f), loop = false, visibleCount = 3, itemHeight = 48.dp) { apIndex = it; emit() }
         }
     }
 }

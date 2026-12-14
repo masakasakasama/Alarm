@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -59,6 +60,8 @@ import com.galaxyalarm.ui.components.ConfirmAlarmDeleteDialog
 import com.galaxyalarm.ui.components.SectionCard
 import com.galaxyalarm.ui.components.WheelTimePicker
 import com.galaxyalarm.ui.theme.AmColor
+import com.galaxyalarm.ui.theme.Chronograph
+import com.galaxyalarm.ui.theme.InstrumentButton
 import com.galaxyalarm.ui.theme.Ok
 import com.galaxyalarm.ui.theme.PmColor
 import com.galaxyalarm.ui.theme.alarmSwitchColors
@@ -106,18 +109,18 @@ fun EditAlarmScreen(
         )
 
         // ── 時間 ──
-        SectionCard(Modifier.fillMaxWidth()) {
+        Chronograph(progress = ((alarm.hour % 12) * 60 + alarm.minute) / 720f, accent = if (isAm) AmColor else PmColor) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
                         TimeFormat.hourMinuteOnly(alarm.hour, alarm.minute),
-                        fontSize = 56.sp,
+                        fontSize = 46.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         if (isAm) " AM" else " PM",
-                        fontSize = 28.sp,
+                        fontSize = 19.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (isAm) AmColor else PmColor,
                         modifier = Modifier.padding(bottom = 6.dp)
@@ -277,7 +280,8 @@ fun EditAlarmScreen(
             }
         }
 
-        Button(
+        InstrumentButton(
+            "保存",
             onClick = {
                 vm.save { result ->
                     when {
@@ -287,7 +291,7 @@ fun EditAlarmScreen(
                 }
             },
             modifier = Modifier.fillMaxWidth()
-        ) { Text("保存") }
+        )
         if (alarmId > 0 && !duplicate) {
             OutlinedButton(
                 onClick = { showDeleteConfirm = true },
@@ -375,6 +379,8 @@ private fun SoundChip(label: String, selected: Boolean, accentColor: Color, modi
         enabled = enabled,
         label = { Text(label, Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center) },
         modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        border = null,
         colors = FilterChipDefaults.filterChipColors(
             selectedContainerColor = accentColor.copy(alpha = 0.14f),
             selectedLabelColor = accentColor,

@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,6 +51,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,25 +67,24 @@ import com.galaxyalarm.ui.GroupRow
 import com.galaxyalarm.ui.MainViewModel
 import com.galaxyalarm.ui.TimeFormat
 import com.galaxyalarm.ui.clock.NextAlarmCard
-import com.galaxyalarm.ui.clock.NowCard
 import com.galaxyalarm.ui.clock.RunningTimerCard
 import com.galaxyalarm.ui.clock.UpcomingAlarmTile
 import com.galaxyalarm.ui.components.ConfirmAlarmDeleteDialog
 import com.galaxyalarm.ui.components.PillLevel
 import com.galaxyalarm.ui.components.SectionCard
 import com.galaxyalarm.ui.components.StatusPill
+import com.galaxyalarm.ui.theme.AccentDim
 import com.galaxyalarm.ui.theme.AmColor
 import com.galaxyalarm.ui.theme.Danger
 import com.galaxyalarm.ui.theme.Ink
 import com.galaxyalarm.ui.theme.Next
 import com.galaxyalarm.ui.theme.Off
 import com.galaxyalarm.ui.theme.Ok
+import com.galaxyalarm.ui.theme.OnSurfaceDim
 import com.galaxyalarm.ui.theme.PmColor
 import com.galaxyalarm.ui.theme.Warn
 import com.galaxyalarm.ui.theme.alarmSwitchColors
 import com.galaxyalarm.ui.theme.enamel
-
-private const val GROUPS_PER_ROW = 3
 
 // グループの色分け。既存のアクセント（青/緑/黄/赤）と重ならない色を使う。
 private val HotelDepartureColor = Color(0xFFC6B0FF) // ホテルから出る: 紫
@@ -130,9 +132,9 @@ fun AlarmsScreen(
         header = {
             AlarmListHeader(
                 title = selectedGroup?.name ?: "アラーム",
-                subtitle = if (showingGroup) null else "グループなしのアラーム",
+                subtitle = null,
                 allEnabled = allEnabled,
-                showEnableSwitch = rows.isNotEmpty(),
+                showEnableSwitch = showingGroup && rows.isNotEmpty(),
                 onToggleAll = { vm.toggleAllAlarms(rows, it) },
                 onAddAlarm = onAddAlarm,
             )
@@ -140,7 +142,6 @@ fun AlarmsScreen(
     ) {
         // トップレベルでは時計やグループをアラーム一覧より先に表示する。
         if (!showingGroup) {
-            item { NowCard() }
             item(key = "next_alarm") {
                 NextAlarmCard(upcoming.firstOrNull(), onAddAlarm, onEditAlarm)
             }
@@ -171,6 +172,18 @@ fun AlarmsScreen(
                 }
             }
             item { RunningTimerCard() }
+            if (rows.isNotEmpty()) {
+                item(key = "ungrouped_controls") {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("グループなし", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        Text("全件", style = MaterialTheme.typography.labelSmall, color = OnSurfaceDim)
+                        Switch(
+                            checked = allEnabled, colors = alarmSwitchColors(),
+                            onCheckedChange = { vm.toggleAllAlarms(rows, it) },
+                        )
+                    }
+                }
+            }
         }
 
         alarmHourSections(rows) { row ->
@@ -279,7 +292,7 @@ internal fun LazyListScope.alarmHourSections(
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 2.dp),
+                modifier = Modifier.padding(start = 4.dp),
             )
         }
         items(hourRows.sortedWith(compareBy<AlarmRow> { it.alarm.minute }.thenBy { it.alarm.id }),
@@ -326,7 +339,10 @@ fun AlarmListHeader(
                     onCheckedChange = onToggleAll,
                 )
             }
-            TextButton(onClick = onAddAlarm) { Text("+ 追加") }
+            TextButton(
+                onClick = onAddAlarm,
+                colors = ButtonDefaults.textButtonColors(containerColor = AccentDim, contentColor = AmColor),
+            ) { Text("+ 追加", fontWeight = FontWeight.Bold) }
         }
     }
 }
@@ -374,16 +390,15 @@ private fun AlarmCard(row: AlarmRow, onToggle: (Boolean) -> Unit, onClick: () ->
                         fontWeight = FontWeight.SemiBold,
                         color = if (!scheduled) Off else if (isAm) AmColor else PmColor
                     )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        if (label.isBlank()) Weekdays.label(row.alarm.weekdaysMask) else "$label ・ ${Weekdays.label(row.alarm.weekdaysMask)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(bottom = 3.dp)
-                    )
                 }
+                Text(
+                    if (label.isBlank()) Weekdays.label(row.alarm.weekdaysMask) else "$label ・ ${Weekdays.label(row.alarm.weekdaysMask)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(bottom = 3.dp)
+                )
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 SoundModePill(row.alarm.soundMode, scheduled)
@@ -405,9 +420,11 @@ private fun GroupStrip(
     onOpenGroup: (Long) -> Unit,
     onToggle: (com.galaxyalarm.data.entity.AlarmGroup, Boolean) -> Unit,
 ) {
+    val room = LocalConfiguration.current.screenWidthDp / LocalDensity.current.fontScale
+    val columns = when { room < 235 -> 1; room < 385 -> 2; else -> 3 }
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Text("グループ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        rows.chunked(GROUPS_PER_ROW).forEach { groupRow ->
+        rows.chunked(columns).forEach { groupRow ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -420,7 +437,7 @@ private fun GroupStrip(
                         modifier = Modifier.weight(1f),
                     )
                 }
-                repeat(GROUPS_PER_ROW - groupRow.size) {
+                repeat(columns - groupRow.size) {
                     Spacer(Modifier.weight(1f))
                 }
             }

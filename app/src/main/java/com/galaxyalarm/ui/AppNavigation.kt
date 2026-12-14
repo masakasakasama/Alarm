@@ -4,6 +4,8 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -14,7 +16,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -92,7 +98,20 @@ fun AppNavigation(editAlarmRequest: Long? = null) {
                             unselectedTextColor = OnSurfaceDim,
                         ),
                         icon = { ClockTabIcon(tab.icon, tab.label, selectedRoute == tab.route) },
-                        label = { Text(tab.label) }
+                        label = {
+                            val isLong = tab.route == "stopwatch"
+                            val slot = LocalConfiguration.current.screenWidthDp / tabs.size
+                            val room = slot / LocalDensity.current.fontScale
+                            // Use the whole tab, not the narrower selection capsule. Wrap
+                            // at a word boundary under enlarged type, never one trailing kana.
+                            Text(
+                                if (isLong && room < 72f) "ストップ\nウォッチ" else tab.label,
+                                modifier = Modifier.wrapContentWidth(unbounded = true).widthIn(max = (slot - 2).dp),
+                                fontSize = if (isLong && room >= 72f) 9.5.sp else 11.sp,
+                                letterSpacing = if (isLong) (-.55).sp else 0.sp,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
                     )
                 }
             }

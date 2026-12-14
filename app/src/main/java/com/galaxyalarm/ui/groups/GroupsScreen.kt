@@ -6,8 +6,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
@@ -15,6 +15,8 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -30,7 +32,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.galaxyalarm.R
@@ -41,11 +42,14 @@ import com.galaxyalarm.ui.TimeFormat
 import com.galaxyalarm.ui.components.PillLevel
 import com.galaxyalarm.ui.components.SectionCard
 import com.galaxyalarm.ui.components.StatusPill
+import com.galaxyalarm.ui.theme.AccentDim
+import com.galaxyalarm.ui.theme.AmColor
 import com.galaxyalarm.ui.theme.Danger
 import com.galaxyalarm.ui.theme.Instrument
 import com.galaxyalarm.ui.theme.Next
 import com.galaxyalarm.ui.theme.Off
 import com.galaxyalarm.ui.theme.Ok
+import com.galaxyalarm.ui.theme.OnSurfaceDim
 import com.galaxyalarm.ui.theme.alarmSwitchColors
 
 @Composable
@@ -61,13 +65,20 @@ fun GroupsScreen(vm: MainViewModel, onOpenGroup: (Long) -> Unit) {
         contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 16.dp)
     ) {
         item {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("グループ", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-                TextButton(onClick = { showAdd = true }) { Text("+ 追加") }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("グループ", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+                    if (rows.isNotEmpty()) {
+                        Text(
+                            "${rows.count { it.isOn }} グループが有効  ·  全 ${rows.size} 件",
+                            color = OnSurfaceDim, style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+                TextButton(
+                    onClick = { showAdd = true },
+                    colors = ButtonDefaults.textButtonColors(containerColor = AccentDim, contentColor = AmColor),
+                ) { Text("+ 追加", fontWeight = FontWeight.Bold) }
             }
         }
         itemsIndexed(rows, key = { _, row -> row.group.id }) { index, row ->
@@ -128,54 +139,47 @@ private fun GroupCard(
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
 ) {
-    SectionCard(modifier = Modifier.fillMaxWidth(), onClick = onOpen, tint = if (row.isOn) Ok else Off) {
-        Column {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    Column {
-                        Text(row.group.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "有効 ${row.enabledCount} / 全 ${row.totalCount} 件",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Instrument(
-                        icon = groupArt(row.group.name),
-                        active = row.isOn,
-                        modifier = Modifier.weight(1f).padding(horizontal = 12.dp).height(46.dp),
+    val tint = if (row.isOn) Ok else Off
+    SectionCard(
+        modifier = Modifier.fillMaxWidth(), onClick = onOpen,
+        tint = tint, luminous = row.isOn, contentPadding = 0.dp,
+    ) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+            Row(
+                Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Instrument(groupArt(row.group.name), Modifier.size(68.dp), active = row.isOn)
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text(row.group.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(
+                        "有効 ${row.enabledCount} / 全 ${row.totalCount} 件",
+                        color = OnSurfaceDim, style = MaterialTheme.typography.bodyMedium,
                     )
                 }
                 Switch(checked = row.isOn, onCheckedChange = onToggle, colors = alarmSwitchColors())
             }
-            Spacer(Modifier.height(8.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            HorizontalDivider(color = OnSurfaceDim.copy(alpha = .115f))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 if (row.isOn) {
                     Text(
                         "次回 " + TimeFormat.nextTrigger(row.nextTriggerAt),
                         modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.labelMedium,
                         color = if (row.nextTriggerAt != null) Next else Off,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
                     )
                 } else {
                     StatusPill("OFF", PillLevel.OFF)
+                    Spacer(Modifier.weight(1f))
                 }
-                Row {
-                    IconButton(onClick = onMoveUp, enabled = canMoveUp) {
-                        Icon(Icons.Filled.ArrowUpward, contentDescription = "${row.group.name}を上へ移動")
-                    }
-                    IconButton(onClick = onMoveDown, enabled = canMoveDown) {
-                        Icon(Icons.Filled.ArrowDownward, contentDescription = "${row.group.name}を下へ移動")
-                    }
-                    TextButton(onClick = onRename) { Text("名前") }
-                    IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, contentDescription = "削除", tint = Danger) }
+                IconButton(onClick = onMoveUp, enabled = canMoveUp) {
+                    Icon(Icons.Filled.ArrowUpward, contentDescription = "${row.group.name}を上へ移動")
                 }
+                IconButton(onClick = onMoveDown, enabled = canMoveDown) {
+                    Icon(Icons.Filled.ArrowDownward, contentDescription = "${row.group.name}を下へ移動")
+                }
+                TextButton(onClick = onRename) { Text("名前") }
+                IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, contentDescription = "削除", tint = Danger) }
             }
         }
     }

@@ -29,7 +29,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * Hands projected onto the rendered enamel face. Reuse NowCard's existing wall
+ * Hands projected onto the rendered enamel face. Reuse the dashboard's existing wall
  * time rather than scheduling a separate ticker. Text always gets first claim
  * on width; on narrow layouts, the decorative dial can disappear entirely.
  */
