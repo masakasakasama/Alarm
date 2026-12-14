@@ -1,5 +1,7 @@
 package com.galaxyalarm.ui.alarms
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -17,11 +19,11 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
@@ -61,23 +63,31 @@ import com.galaxyalarm.ui.AlarmRow
 import com.galaxyalarm.ui.GroupRow
 import com.galaxyalarm.ui.MainViewModel
 import com.galaxyalarm.ui.TimeFormat
-import com.galaxyalarm.ui.clock.UpcomingAlarmTile
 import com.galaxyalarm.ui.clock.NextAlarmCard
 import com.galaxyalarm.ui.clock.NowCard
 import com.galaxyalarm.ui.clock.RunningTimerCard
+import com.galaxyalarm.ui.clock.UpcomingAlarmTile
 import com.galaxyalarm.ui.components.ConfirmAlarmDeleteDialog
 import com.galaxyalarm.ui.components.PillLevel
 import com.galaxyalarm.ui.components.SectionCard
 import com.galaxyalarm.ui.components.StatusPill
+import com.galaxyalarm.ui.theme.AmColor
+import com.galaxyalarm.ui.theme.Danger
+import com.galaxyalarm.ui.theme.Ink
+import com.galaxyalarm.ui.theme.Next
+import com.galaxyalarm.ui.theme.Off
+import com.galaxyalarm.ui.theme.Ok
+import com.galaxyalarm.ui.theme.PmColor
+import com.galaxyalarm.ui.theme.Warn
+import com.galaxyalarm.ui.theme.alarmSwitchColors
+import com.galaxyalarm.ui.theme.enamel
 
-private val AmColor = Color(0xFF80DEEA)   // シアン (朝)
-private val PmColor = Color(0xFFCE93D8)   // ラベンダー (午後)
 private const val GROUPS_PER_ROW = 3
 
 // グループの色分け。既存のアクセント（青/緑/黄/赤）と重ならない色を使う。
-private val HotelDepartureColor = Color(0xFFB98CFF) // ホテルから出る: 紫
-private val HomeDepartureColor = Color(0xFFFF9447)  // 家から出る（ロマ）: オレンジ
-private val AtHomeColor = Color(0xFFFF7AC6)         // 在宅: ピンク
+private val HotelDepartureColor = Color(0xFFC6B0FF) // ホテルから出る: 紫
+private val HomeDepartureColor = Color(0xFFFFB886)  // 家から出る（ロマ）: オレンジ
+private val AtHomeColor = Color(0xFFF6A9D7)         // 在宅: ピンク
 
 /** グループ名から色を決める。該当なし（音無しなど）は null で従来どおり。 */
 internal fun groupAccentColor(name: String): Color? = when {
@@ -183,7 +193,7 @@ fun AlarmsScreen(
                             .background(MaterialTheme.colorScheme.error),
                         contentAlignment = Alignment.CenterEnd
                     ) {
-                        Icon(Icons.Filled.Delete, contentDescription = "削除", tint = Color.White,
+                        Icon(Icons.Filled.Delete, contentDescription = "削除", tint = Ink,
                             modifier = Modifier.padding(end = 20.dp))
                     }
                 }
@@ -312,6 +322,7 @@ fun AlarmListHeader(
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Switch(
                     checked = allEnabled,
+                    colors = alarmSwitchColors(),
                     onCheckedChange = onToggleAll,
                 )
             }
@@ -323,13 +334,28 @@ fun AlarmListHeader(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AlarmCard(row: AlarmRow, onToggle: (Boolean) -> Unit, onClick: () -> Unit, onLongClick: () -> Unit) {
+    // A snoozed one-shot can legitimately have a reservation with its switch off.
+    // The time reflects that reservation; the switch still reflects only enabled.
+    val stateTint = when {
+        row.nextTriggerAt != null -> if (row.alarm.enabled) Ok else Next
+        !row.alarm.enabled -> Off
+        !row.groupEnabled -> Warn
+        else -> Danger
+    }
+    val surface = MaterialTheme.colorScheme.surface
+    val panel by animateColorAsState(
+        targetValue = stateTint.copy(alpha = .055f).compositeOver(surface),
+        animationSpec = tween(210),
+        label = "Alarm state",
+    )
+    val scheduled = row.nextTriggerAt != null
     Card(
         modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick),
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        colors = CardDefaults.cardColors(containerColor = panel, contentColor = MaterialTheme.colorScheme.onSurface)
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().enamel(18.dp, stateTint).padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             val isAm = row.alarm.hour < 12
@@ -340,13 +366,13 @@ private fun AlarmCard(row: AlarmRow, onToggle: (Boolean) -> Unit, onClick: () ->
                         TimeFormat.hourMinuteOnly(row.alarm.hour, row.alarm.minute),
                         fontSize = 34.sp,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = if (scheduled) MaterialTheme.colorScheme.onSurface else stateTint
                     )
                     Text(
                         if (isAm) " AM" else " PM",
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (isAm) AmColor else PmColor
+                        color = if (!scheduled) Off else if (isAm) AmColor else PmColor
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
@@ -360,14 +386,14 @@ private fun AlarmCard(row: AlarmRow, onToggle: (Boolean) -> Unit, onClick: () ->
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                SoundModePill(row.alarm.soundMode)
+                SoundModePill(row.alarm.soundMode, scheduled)
                 when {
-                    row.nextTriggerAt != null -> Text(TimeFormat.nextTriggerDay(row.nextTriggerAt), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                    row.nextTriggerAt != null -> Text(TimeFormat.nextTriggerDay(row.nextTriggerAt), color = Next, style = MaterialTheme.typography.labelMedium)
                     row.alarm.enabled && !row.groupEnabled -> StatusPill("G-OFF", PillLevel.WARN)
                     row.alarm.enabled -> StatusPill("未予約", PillLevel.DANGER)
-                    else -> StatusPill("OFF", PillLevel.WARN)
+                    else -> StatusPill("OFF", PillLevel.OFF)
                 }
-                Switch(checked = row.alarm.enabled, onCheckedChange = onToggle)
+                Switch(checked = row.alarm.enabled, onCheckedChange = onToggle, colors = alarmSwitchColors(stateTint))
             }
         }
     }
@@ -409,18 +435,18 @@ private fun CompactGroupCard(
     onToggle: (com.galaxyalarm.data.entity.AlarmGroup, Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val accent = groupAccentColor(row.group.name)
+    val accent = if (row.isOn) groupAccentColor(row.group.name) else Off
     val surface = MaterialTheme.colorScheme.surface
     Card(
         onClick = { onOpenGroup(row.group.id) },
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(
-            containerColor = accent?.copy(alpha = 0.16f)?.compositeOver(surface) ?: surface,
+            containerColor = accent?.copy(alpha = .075f)?.compositeOver(surface) ?: surface,
         ),
         modifier = modifier,
     ) {
         Column(
-            Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            Modifier.enamel(14.dp, accent ?: Ok).padding(horizontal = 8.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(1.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -436,6 +462,7 @@ private fun CompactGroupCard(
                 Box(Modifier.requiredSize(30.dp).wrapContentSize(Alignment.Center)) {
                     Switch(
                         checked = row.isOn,
+                        colors = alarmSwitchColors(),
                         onCheckedChange = { onToggle(row.group, it) },
                         modifier = Modifier.scale(0.5f),
                     )
@@ -454,7 +481,7 @@ private fun CompactGroupCard(
                 Text(
                     TimeFormat.nextTrigger(row.nextTriggerAt),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = if (row.nextTriggerAt != null) Next else Off,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
@@ -465,10 +492,10 @@ private fun CompactGroupCard(
 }
 
 @Composable
-private fun SoundModePill(mode: SoundMode) {
+private fun SoundModePill(mode: SoundMode, scheduled: Boolean) {
     when (mode) {
-        SoundMode.SOUND -> StatusPill("音あり", PillLevel.OK)
-        SoundMode.VIBRATE_ONLY -> StatusPill("音なし", PillLevel.WARN)
-        SoundMode.SILENT -> StatusPill("音なし", PillLevel.WARN)
+        SoundMode.SOUND -> StatusPill("音あり", if (scheduled) PillLevel.AUDIO else PillLevel.OFF)
+        SoundMode.VIBRATE_ONLY -> StatusPill("音なし", PillLevel.OFF)
+        SoundMode.SILENT -> StatusPill("音なし", PillLevel.OFF)
     }
 }

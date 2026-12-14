@@ -34,6 +34,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.galaxyalarm.ui.theme.Accent
+import com.galaxyalarm.ui.theme.enamel
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -85,7 +87,8 @@ fun WheelPicker(
                 .fillMaxWidth()
                 .height(itemHeight)
                 .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = .68f))
+                .enamel(12.dp, Accent, luminous = true)
         )
         LazyColumn(
             state = listState,
@@ -111,7 +114,7 @@ fun WheelPicker(
                         text = value,
                         fontSize = if (distance == 0) 26.sp else 22.sp,
                         fontWeight = if (distance == 0) FontWeight.Bold else FontWeight.Normal,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
+                        color = if (distance == 0) Accent else MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
                         textAlign = TextAlign.Center
                     )
                 }

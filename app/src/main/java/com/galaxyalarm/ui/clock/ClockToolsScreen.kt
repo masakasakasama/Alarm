@@ -1,6 +1,7 @@
 package com.galaxyalarm.ui.clock
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -29,15 +29,18 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.galaxyalarm.timer.StopwatchController
 import com.galaxyalarm.timer.TimerController
@@ -46,15 +49,20 @@ import com.galaxyalarm.timer.TimerHistoryEntry
 import com.galaxyalarm.ui.AlarmRow
 import com.galaxyalarm.ui.MainViewModel
 import com.galaxyalarm.ui.TimeFormat
-import com.galaxyalarm.ui.rememberCurrentTimeMillis
 import com.galaxyalarm.ui.components.PillLevel
 import com.galaxyalarm.ui.components.SectionCard
 import com.galaxyalarm.ui.components.StatusPill
 import com.galaxyalarm.ui.components.WheelPicker
-import kotlinx.coroutines.delay
+import com.galaxyalarm.ui.rememberCurrentTimeMillis
+import com.galaxyalarm.ui.theme.Accent
+import com.galaxyalarm.ui.theme.Next
+import com.galaxyalarm.ui.theme.Off
+import com.galaxyalarm.ui.theme.Ok
+import com.galaxyalarm.ui.theme.OnSurfaceDim
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
+import kotlinx.coroutines.delay
 
 /** タイマー専用タブ。 */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
@@ -112,10 +120,23 @@ fun StopwatchScreen() {
 @Composable
 fun NowCard() {
     val now = rememberCurrentTimeMillis()
-    SectionCard(Modifier.fillMaxWidth()) {
-        Column {
-            Text(formatLocalDate(now), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(formatLocalTime(now), style = MaterialTheme.typography.displayLarge, fontWeight = FontWeight.Bold)
+    val localTime = formatLocalTime(now)
+    val timeText = buildAnnotatedString {
+        append(localTime)
+        val suffix = localTime.lastIndexOf(' ')
+        val seconds = localTime.lastIndexOf(':')
+        if (seconds in 1 until suffix) {
+            addStyle(SpanStyle(fontSize = 33.sp, color = Accent), seconds, suffix)
+            addStyle(SpanStyle(fontSize = 17.sp, color = OnSurfaceDim), suffix, length)
+        }
+    }
+    SectionCard(Modifier.fillMaxWidth(), luminous = true) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column {
+                Text(formatLocalDate(now), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(timeText, style = MaterialTheme.typography.displayLarge, fontWeight = FontWeight.Bold)
+            }
+            LiveDial(now, Modifier.weight(1f).height(78.dp))
         }
     }
 }
@@ -125,19 +146,20 @@ fun NowCard() {
 fun NextAlarmCard(nextAlarm: AlarmRow?, onAddAlarm: () -> Unit, onEditAlarm: (Long) -> Unit) {
     val now = rememberCurrentTimeMillis()
     val onClick = nextAlarm?.let { row -> { onEditAlarm(row.alarm.id) } }
-    SectionCard(Modifier.fillMaxWidth(), onClick = onClick) {
+    val highlight = if (nextAlarm == null) Off else Next
+    SectionCard(Modifier.fillMaxWidth(), onClick = onClick, tint = highlight, luminous = nextAlarm != null) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("次のアラーム", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("次のアラーム", style = MaterialTheme.typography.titleMedium, color = highlight)
                 if (nextAlarm == null) {
                     Text("予定なし", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                     Text("追加するとここに次回時刻が出ます", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     val row = nextAlarm
-                    Text(TimeFormat.clock(row.nextTriggerAt!!), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    Text(TimeFormat.clock(row.nextTriggerAt!!), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Next)
                     Text(
                         TimeFormat.remaining(row.nextTriggerAt, now) + " / " + TimeFormat.nextTrigger(row.nextTriggerAt, now),
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         "所属: ${row.groupName}" + row.alarm.label.takeIf { it.isNotBlank() }?.let { " / $it" }.orEmpty(),
@@ -162,6 +184,7 @@ internal fun UpcomingAlarmTile(row: AlarmRow, onEditAlarm: (Long) -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 TimeFormat.nextTrigger(row.nextTriggerAt),
+                color = Next,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -259,11 +282,11 @@ private fun StopwatchBlock() {
         display = StopwatchController.elapsed()
     }
 
-    SectionCard(Modifier.fillMaxWidth()) {
+    SectionCard(Modifier.fillMaxWidth(), tint = if (running) Ok else Off, luminous = running) {
         Column {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("ストップウォッチ", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                StatusPill(if (running) "計測中" else "停止", if (running) PillLevel.OK else PillLevel.WARN)
+                StatusPill(if (running) "計測中" else "停止", if (running) PillLevel.OK else PillLevel.OFF)
             }
             Spacer(Modifier.height(8.dp))
             Text(formatDuration(display), style = MaterialTheme.typography.displayLarge, fontWeight = FontWeight.Bold)
@@ -300,7 +323,7 @@ private fun ActiveTimerCard(entry: TimerEntry, onCancel: () -> Unit) {
         nowTick = System.currentTimeMillis()
     }
     val remaining = ((entry.endAt - nowTick) / 1000L).toInt().coerceAtLeast(0)
-    SectionCard(Modifier.fillMaxWidth()) {
+    SectionCard(Modifier.fillMaxWidth(), tint = Ok, luminous = true) {
         Column {
             Row(
                 Modifier.fillMaxWidth(),
@@ -313,7 +336,7 @@ private fun ActiveTimerCard(entry: TimerEntry, onCancel: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(formatSeconds(remaining), style = MaterialTheme.typography.displayLarge, fontWeight = FontWeight.Bold)
-                StatusPill(if (entry.soundOn) "音あり" else "音なし", if (entry.soundOn) PillLevel.OK else PillLevel.WARN)
+                StatusPill(if (entry.soundOn) "音あり" else "音なし", if (entry.soundOn) PillLevel.AUDIO else PillLevel.OFF)
             }
             Text(
                 "終了: ${TimeFormat.nextTrigger(entry.endAt, nowTick)}",

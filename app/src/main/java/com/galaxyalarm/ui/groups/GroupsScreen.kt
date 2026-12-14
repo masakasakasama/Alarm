@@ -10,9 +10,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,6 +39,11 @@ import com.galaxyalarm.ui.TimeFormat
 import com.galaxyalarm.ui.components.PillLevel
 import com.galaxyalarm.ui.components.SectionCard
 import com.galaxyalarm.ui.components.StatusPill
+import com.galaxyalarm.ui.theme.Danger
+import com.galaxyalarm.ui.theme.Next
+import com.galaxyalarm.ui.theme.Off
+import com.galaxyalarm.ui.theme.Ok
+import com.galaxyalarm.ui.theme.alarmSwitchColors
 
 @Composable
 fun GroupsScreen(vm: MainViewModel, onOpenGroup: (Long) -> Unit) {
@@ -91,7 +96,7 @@ fun GroupsScreen(vm: MainViewModel, onOpenGroup: (Long) -> Unit) {
             onDismissRequest = { deleteTarget = null },
             title = { Text("グループを削除") },
             text = { Text("「${group.name}」と中のアラームをすべて削除します。") },
-            confirmButton = { TextButton(onClick = { vm.deleteGroup(group); deleteTarget = null }) { Text("削除") } },
+            confirmButton = { TextButton(onClick = { vm.deleteGroup(group); deleteTarget = null }) { Text("削除", color = Danger) } },
             dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("キャンセル") } }
         )
     }
@@ -109,7 +114,7 @@ private fun GroupCard(
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
 ) {
-    SectionCard(modifier = Modifier.fillMaxWidth(), onClick = onOpen) {
+    SectionCard(modifier = Modifier.fillMaxWidth(), onClick = onOpen, tint = if (row.isOn) Ok else Off) {
         Column {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -120,7 +125,7 @@ private fun GroupCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(checked = row.isOn, onCheckedChange = onToggle)
+                Switch(checked = row.isOn, onCheckedChange = onToggle, colors = alarmSwitchColors())
             }
             Spacer(Modifier.height(8.dp))
             Row(
@@ -133,11 +138,12 @@ private fun GroupCard(
                         "次回 " + TimeFormat.nextTrigger(row.nextTriggerAt),
                         modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.bodyMedium,
+                        color = if (row.nextTriggerAt != null) Next else Off,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 } else {
-                    StatusPill("OFF", PillLevel.WARN)
+                    StatusPill("OFF", PillLevel.OFF)
                 }
                 Row {
                     IconButton(onClick = onMoveUp, enabled = canMoveUp) {
@@ -147,7 +153,7 @@ private fun GroupCard(
                         Icon(Icons.Filled.ArrowDownward, contentDescription = "${row.group.name}を下へ移動")
                     }
                     TextButton(onClick = onRename) { Text("名前") }
-                    IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, contentDescription = "削除") }
+                    IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, contentDescription = "削除", tint = Danger) }
                 }
             }
         }

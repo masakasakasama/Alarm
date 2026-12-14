@@ -1,6 +1,7 @@
 package com.galaxyalarm.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -19,9 +20,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.galaxyalarm.ui.theme.Accent
 import com.galaxyalarm.ui.theme.Danger
+import com.galaxyalarm.ui.theme.Off
 import com.galaxyalarm.ui.theme.Ok
+import com.galaxyalarm.ui.theme.PmColor
 import com.galaxyalarm.ui.theme.Warn
+import com.galaxyalarm.ui.theme.enamel
 
 /** セクションカード。押下対応。 */
 @Composable
@@ -29,6 +34,8 @@ fun SectionCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     contentPadding: Dp = 18.dp,
+    tint: Color = Accent,
+    luminous: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val shape = RoundedCornerShape(20.dp)
@@ -38,20 +45,22 @@ fun SectionCard(
             modifier = modifier,
             shape = shape,
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        ) { Box(Modifier.padding(contentPadding)) { content() } }
+        ) { Box(Modifier.enamel(20.dp, tint, luminous).padding(contentPadding)) { content() } }
     } else {
         Card(
             modifier = modifier,
             shape = shape,
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        ) { Box(Modifier.padding(contentPadding)) { content() } }
+        ) { Box(Modifier.enamel(20.dp, tint, luminous).padding(contentPadding)) { content() } }
     }
 }
 
-/** 状態ピル(OK/警告/危険)。 */
+/** 状態ピル。 */
 @Composable
 fun StatusPill(text: String, level: PillLevel) {
     val color = when (level) {
+        PillLevel.OFF -> Off
+        PillLevel.AUDIO -> PmColor
         PillLevel.OK -> Ok
         PillLevel.WARN -> Warn
         PillLevel.DANGER -> Danger
@@ -59,14 +68,15 @@ fun StatusPill(text: String, level: PillLevel) {
     Box(
         Modifier
             .clip(RoundedCornerShape(50))
-            .background(color.copy(alpha = 0.18f))
+            .background(color.copy(alpha = 0.10f))
+            .border(1.dp, color.copy(alpha = .30f), RoundedCornerShape(50))
             .padding(horizontal = 12.dp, vertical = 5.dp)
     ) {
         Text(text, color = color, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
     }
 }
 
-enum class PillLevel { OK, WARN, DANGER }
+enum class PillLevel { OK, WARN, DANGER, OFF, AUDIO }
 
 /** 大きい数字 + 小さい説明。 */
 @Composable
