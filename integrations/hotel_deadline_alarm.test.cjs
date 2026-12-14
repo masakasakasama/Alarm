@@ -193,6 +193,14 @@ selfMail('[HOTEL-DEADLINE-ALARM] HOTEL TOHKAI', body('2026/12/14', '23:33 HOTEL 
 selfMail('[ALARM-DELETE] HOTEL TOHKAI', body('2026/12/14', '23:33 HOTEL TOHKAI → 23:33 無料キャンセル期限'));
 post({delete_ack: [{kind: 'deadline', at_ms: jst(2026, 12, 14, 23, 33), result: 'absent'}]});
 assert.equal(sentMails[0].subject, '[ALARM-ACK] 削除 無料キャンセル期限 2026/12/14 23:30 (解除済み・未登録だった)');
+// the deadline check rings the evening BEFORE the night it names: a delete written with the stay date
+// (12/14 instead of 12/13) is flagged and the hint names the real 12/13 registration
+reset();
+selfMail('[HOTEL-DEADLINE-ALARM] HOTEL X 12/14', body('2026/12/13', '23:33 HOTEL X 12/14 → 23:33 予約確認できず'), now - 90 * minute, true);
+selfMail('[ALARM-DELETE] HOTEL X 12/14', body('2026/12/14', '23:33 HOTEL X → 23:33 無料キャンセル期限'));
+post({delete_ack: [{kind: 'deadline', at_ms: jst(2026, 12, 14, 23, 33), result: 'absent'}]});
+assert.match(sentMails[0].subject, /2026\/12\/14 23:30 \(要確認・一致する登録メールなし\)/);
+assert.ok(sentMails[0].body.includes('2026/12/13 23:33'));
 // the app can never claim "unmatched" itself
 reset();
 post({delete_ack: [{kind: 'deadline', at_ms: jst(2026, 12, 14, 23, 33), result: 'unmatched'}]});

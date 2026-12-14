@@ -33,10 +33,10 @@
  * Absence of that mail means the alarm is NOT confirmed. The ack mail never carries the point tag.
  *
  * DELETE (v9): a self mail tagged [ALARM-DELETE] cancels a registration. It never creates an alarm.
- *   Subject: [ALARM-DELETE] HOTEL TOHKAI 2026/12/14 23:33 無料キャンセル期限
- *   Body:    the SAME two lines as the registration mail (copy them):
- *            乗車日：2026/12/14
- *            時間および区間：23:33 HOTEL TOHKAI → 23:33 無料キャンセル期限
+ *   Subject: [ALARM-DELETE] HOTEL TOHKAI 12/14 無料キャンセル期限
+ *   Body:    the SAME two lines as the registration mail (copy them; the date is the day it rings):
+ *            乗車日：2026/12/13
+ *            時間および区間：23:33 HOTEL TOHKAI 12/14 → 23:33 予約確認できず
  *   - It removes every registration mail OLDER than it with the same written time, the same purpose and the
  *     same label (departure side; or text in the registration subject). An empty label or "*" removes all
  *     registrations of that purpose at that time. No purpose word (and no HOTEL label) = every purpose.
@@ -253,7 +253,8 @@ function pointAlarmSendDeleteAcks_(list) {
     })) {
       result = 'unmatched';
       var near = pointAlarmEverRegistered_().filter(function (registration) {
-        return sameKind(registration) && registration.arrivalMs !== atMs && Math.abs(registration.arrivalMs - atMs) <= 60 * 60 * 1000;
+        // ±36 h also catches a wrong date (the deadline check runs the evening BEFORE the night it names).
+        return sameKind(registration) && registration.arrivalMs !== atMs && Math.abs(registration.arrivalMs - atMs) <= 36 * 60 * 60 * 1000;
       }).map(function (registration) {
         return Utilities.formatDate(new Date(registration.arrivalMs), 'Asia/Tokyo', 'yyyy/MM/dd HH:mm');
       });
@@ -284,7 +285,7 @@ function pointAlarmSendUnreadableNotices_() {
     var quoted = String(mail.subject).split(POINT_ALARM_DELETE_TAG_).join('').split(POINT_ALARM_TAG_).join('').trim();
     GmailApp.sendEmail(me, POINT_ALARM_ACK_TAG_ + ' 削除メールを読めません (未処理)',
       '次の削除メールは本文を読めなかったため、何も削除していません。\n件名: ' + quoted.slice(0, 120) + '\n\n' +
-      '本文には登録メールと同じ2行を入れてください:\n乗車日：2026/12/14\n時間および区間：23:33 HOTEL TOHKAI → 23:33 無料キャンセル期限');
+      '本文には登録メールと同じ2行をそのままコピーしてください:\n乗車日：2026/12/13\n時間および区間：23:33 HOTEL TOHKAI 12/14 → 23:33 予約確認できず');
     log.sent[key] = Date.now() + 40 * 24 * 60 * 60 * 1000;
   });
   log.save();
