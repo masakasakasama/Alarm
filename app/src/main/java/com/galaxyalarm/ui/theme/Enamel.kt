@@ -64,8 +64,12 @@ internal fun Instrument(
     @DrawableRes icon: Int,
     modifier: Modifier,
     active: Boolean = true,
+    monochrome: Boolean = false,
 ) {
     val bitmap = ImageBitmap.imageResource(icon)
+    val colorFilter = remember(monochrome) {
+        if (monochrome) ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }) else null
+    }
     val lift by animateFloatAsState(if (active) 1f else 0f, tween(240), label = "Instrument light")
     Canvas(modifier) {
         val room = minOf(size.width, size.height * 1.32f)
@@ -91,6 +95,7 @@ internal fun Instrument(
             dstSize = IntSize(side, side),
             filterQuality = FilterQuality.Medium,
             alpha = .74f + .26f * lift,
+            colorFilter = colorFilter,
         )
     }
 }

@@ -31,6 +31,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -46,10 +49,9 @@ import com.galaxyalarm.ui.theme.AccentDim
 import com.galaxyalarm.ui.theme.AmColor
 import com.galaxyalarm.ui.theme.Danger
 import com.galaxyalarm.ui.theme.Instrument
-import com.galaxyalarm.ui.theme.Next
-import com.galaxyalarm.ui.theme.Off
-import com.galaxyalarm.ui.theme.Ok
 import com.galaxyalarm.ui.theme.OnSurfaceDim
+import com.galaxyalarm.ui.theme.ReservationState
+import com.galaxyalarm.ui.theme.reservationState
 import com.galaxyalarm.ui.theme.alarmSwitchColors
 
 @Composable
@@ -139,17 +141,17 @@ private fun GroupCard(
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
 ) {
-    val tint = if (row.isOn) Ok else Off
+    val status = reservationState(row.isOn, row.nextTriggerAt)
     SectionCard(
         modifier = Modifier.fillMaxWidth(), onClick = onOpen,
-        tint = tint, luminous = row.isOn, contentPadding = 0.dp,
+        tint = Color.White, contentPadding = 0.dp,
     ) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
             Row(
                 Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Instrument(groupArt(row.group.name), Modifier.size(68.dp), active = row.isOn)
+                Instrument(groupArt(row.group.name), Modifier.size(68.dp), monochrome = true)
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text(row.group.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Text(
@@ -157,20 +159,26 @@ private fun GroupCard(
                         color = OnSurfaceDim, style = MaterialTheme.typography.bodyMedium,
                     )
                 }
-                Switch(checked = row.isOn, onCheckedChange = onToggle, colors = alarmSwitchColors())
+                Switch(
+                    checked = row.isOn,
+                    onCheckedChange = onToggle,
+                    colors = alarmSwitchColors(),
+                    modifier = Modifier.semantics { contentDescription = "${row.group.name}の切替" },
+                )
             }
             HorizontalDivider(color = OnSurfaceDim.copy(alpha = .115f))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (row.isOn) {
-                    Text(
+                when (status) {
+                    ReservationState.NEXT -> Text(
                         "次回 " + TimeFormat.nextTrigger(row.nextTriggerAt),
                         modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (row.nextTriggerAt != null) Next else Off,
+                        color = status.color,
                     )
-                } else {
-                    StatusPill("OFF", PillLevel.OFF)
-                    Spacer(Modifier.weight(1f))
+                    ReservationState.OFF, ReservationState.MISSING, ReservationState.GROUP_OFF -> {
+                        StatusPill(status.label, if (status == ReservationState.OFF) PillLevel.OFF else PillLevel.WARN)
+                        Spacer(Modifier.weight(1f))
+                    }
                 }
                 IconButton(onClick = onMoveUp, enabled = canMoveUp) {
                     Icon(Icons.Filled.ArrowUpward, contentDescription = "${row.group.name}を上へ移動")
