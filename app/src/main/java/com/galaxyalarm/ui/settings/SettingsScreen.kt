@@ -36,17 +36,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import com.galaxyalarm.automation.RomancecarAutomation
-import com.galaxyalarm.automation.RomancecarDirectSyncWorker
-import com.galaxyalarm.automation.RomancecarDirectSyncSettings
-import com.galaxyalarm.prefs.GlobalAlarmPrefs
 import com.galaxyalarm.BuildConfig
+import com.galaxyalarm.R
+import com.galaxyalarm.automation.RomancecarAutomation
+import com.galaxyalarm.automation.RomancecarDirectSyncSettings
+import com.galaxyalarm.automation.RomancecarDirectSyncWorker
 import com.galaxyalarm.backup.GitHubBackupClient
 import com.galaxyalarm.backup.GitHubBackupSettings
 import com.galaxyalarm.backup.GitHubBackupStore
+import com.galaxyalarm.prefs.GlobalAlarmPrefs
 import com.galaxyalarm.ui.MainViewModel
 import com.galaxyalarm.ui.SystemSettings
 import com.galaxyalarm.ui.components.SectionCard
+import com.galaxyalarm.ui.theme.ToolHeading
+import com.galaxyalarm.ui.theme.alarmSwitchColors
 import com.galaxyalarm.update.UpdateChecker
 import kotlinx.coroutines.launch
 
@@ -74,7 +77,7 @@ fun SettingsScreen(vm: MainViewModel, onOpenLog: () -> Unit, onOpenReliability: 
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("設定", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+        ToolHeading("設定", R.drawable.lumen_gear)
 
         OutlinedButton(onClick = onOpenWorldClock, modifier = Modifier.fillMaxWidth()) {
             Text("世界時計")
@@ -86,6 +89,7 @@ fun SettingsScreen(vm: MainViewModel, onOpenLog: () -> Unit, onOpenReliability: 
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("フェードイン (アラーム・タイマー共通)", modifier = Modifier.weight(1f))
                     Switch(
+                        colors = alarmSwitchColors(),
                         checked = fadeInSeconds > 0,
                         onCheckedChange = {
                             fadeInSeconds = if (it) 30 else 0
@@ -253,6 +257,7 @@ fun SettingsScreen(vm: MainViewModel, onOpenLog: () -> Unit, onOpenReliability: 
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Gmail通知を受けたら即同期", modifier = Modifier.weight(1f))
                     Switch(
+                        colors = alarmSwitchColors(),
                         checked = romanceInstantSyncEnabled,
                         onCheckedChange = { enabled ->
                             romanceInstantSyncEnabled = enabled

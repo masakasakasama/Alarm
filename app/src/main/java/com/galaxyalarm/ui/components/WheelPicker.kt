@@ -1,6 +1,5 @@
 package com.galaxyalarm.ui.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,7 +25,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -36,6 +39,24 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+/** A single recessed selection plane for adjacent drums. */
+internal fun Modifier.pickerBand(height: Dp = 42.dp) = drawWithCache {
+    val h = height.toPx()
+    val top = (size.height - h) / 2f
+    val wash = Brush.verticalGradient(
+        listOf(Color(0xFF2E4862), Color(0xFF1E344C), Color(0xFF152A43), Color(0xFF213751)),
+        startY = top, endY = top + h,
+    )
+    onDrawBehind {
+        drawRoundRect(
+            brush = wash,
+            topLeft = Offset(0f, top),
+            size = Size(size.width, h),
+            cornerRadius = CornerRadius(12.dp.toPx()),
+        )
+    }
+}
 
 /**
  * iOS 風の回転ホイール(ドラム)ピッカー。中央の項目が選択値。
@@ -79,14 +100,6 @@ fun WheelPicker(
         modifier = modifier.height(itemHeight * visibleCount),
         contentAlignment = Alignment.Center
     ) {
-        // 中央の選択枠
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(itemHeight)
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-        )
         LazyColumn(
             state = listState,
             flingBehavior = flingBehavior,
@@ -109,9 +122,9 @@ fun WheelPicker(
                 ) {
                     Text(
                         text = value,
-                        fontSize = if (distance == 0) 26.sp else 22.sp,
+                        fontSize = if (distance == 0) 30.sp else 21.sp,
                         fontWeight = if (distance == 0) FontWeight.Bold else FontWeight.Normal,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
+                        color = if (distance == 0) Color.White else MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
                         textAlign = TextAlign.Center
                     )
                 }
@@ -149,11 +162,11 @@ fun WheelTimePicker(
     }
 
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth(.77f).pickerBand(48.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        WheelPicker(hours, hIndex, Modifier.width(64.dp), loop = true) { newH ->
+        WheelPicker(hours, hIndex, Modifier.weight(1f), loop = true, visibleCount = 3, itemHeight = 48.dp) { newH ->
             val prev = hIndex
             hIndex = newH
             if ((prev == 10 && newH == 11) || (prev == 11 && newH == 10)) {
@@ -163,10 +176,10 @@ fun WheelTimePicker(
         }
         Text(":", fontSize = 26.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = 2.dp))
-        WheelPicker(minutes, mIndex, Modifier.width(64.dp), loop = true) { mIndex = it; emit() }
+        WheelPicker(minutes, mIndex, Modifier.weight(1f), loop = true, visibleCount = 3, itemHeight = 48.dp) { mIndex = it; emit() }
         Spacer(Modifier.width(10.dp))
         key(apIndex) {
-            WheelPicker(ampm, apIndex, Modifier.width(64.dp), loop = false) { apIndex = it; emit() }
+            WheelPicker(ampm, apIndex, Modifier.weight(1f), loop = false, visibleCount = 3, itemHeight = 48.dp) { apIndex = it; emit() }
         }
     }
 }

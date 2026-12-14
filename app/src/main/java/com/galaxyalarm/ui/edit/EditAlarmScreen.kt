@@ -10,13 +10,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -50,19 +51,22 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.galaxyalarm.data.model.SILENT_GROUP_NAME
 import com.galaxyalarm.data.model.SoundMode
-import com.galaxyalarm.data.model.isSilentGroup
-import com.galaxyalarm.data.repo.AlarmSaveResult
 import com.galaxyalarm.data.model.VibrationPattern
 import com.galaxyalarm.data.model.Weekdays
+import com.galaxyalarm.data.model.isSilentGroup
+import com.galaxyalarm.data.repo.AlarmSaveResult
 import com.galaxyalarm.ui.TimeFormat
-import com.galaxyalarm.ui.components.SectionCard
 import com.galaxyalarm.ui.components.ConfirmAlarmDeleteDialog
+import com.galaxyalarm.ui.components.SectionCard
 import com.galaxyalarm.ui.components.WheelTimePicker
+import com.galaxyalarm.ui.theme.AmColor
+import com.galaxyalarm.ui.theme.Chronograph
+import com.galaxyalarm.ui.theme.InstrumentButton
+import com.galaxyalarm.ui.theme.Ok
+import com.galaxyalarm.ui.theme.PmColor
+import com.galaxyalarm.ui.theme.alarmSwitchColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-
-private val AmColor = Color(0xFF80DEEA)
-private val PmColor = Color(0xFFCE93D8)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -105,18 +109,18 @@ fun EditAlarmScreen(
         )
 
         // ── 時間 ──
-        SectionCard(Modifier.fillMaxWidth()) {
+        Chronograph(progress = ((alarm.hour % 12) * 60 + alarm.minute) / 720f, accent = if (isAm) AmColor else PmColor) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
                         TimeFormat.hourMinuteOnly(alarm.hour, alarm.minute),
-                        fontSize = 56.sp,
+                        fontSize = 46.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         if (isAm) " AM" else " PM",
-                        fontSize = 28.sp,
+                        fontSize = 19.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (isAm) AmColor else PmColor,
                         modifier = Modifier.padding(bottom = 6.dp)
@@ -133,7 +137,7 @@ fun EditAlarmScreen(
         SectionCard(Modifier.fillMaxWidth()) {
             Column {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SoundChip("音あり", !silentGroup, AmColor, Modifier.weight(1f), enabled = !silentGroup) {
+                    SoundChip("音あり", !silentGroup, Ok, Modifier.weight(1f), enabled = !silentGroup) {
                         vm.update { it.copy(soundMode = SoundMode.SOUND, vibrationEnabled = true) }
                     }
                     SoundChip("音なし", silentGroup, PmColor, Modifier.weight(1f), enabled = silentGroup || canChooseSilentGroup) {
@@ -276,7 +280,8 @@ fun EditAlarmScreen(
             }
         }
 
-        Button(
+        InstrumentButton(
+            "保存",
             onClick = {
                 vm.save { result ->
                     when {
@@ -286,7 +291,7 @@ fun EditAlarmScreen(
                 }
             },
             modifier = Modifier.fillMaxWidth()
-        ) { Text("保存") }
+        )
         if (alarmId > 0 && !duplicate) {
             OutlinedButton(
                 onClick = { showDeleteConfirm = true },
@@ -374,8 +379,10 @@ private fun SoundChip(label: String, selected: Boolean, accentColor: Color, modi
         enabled = enabled,
         label = { Text(label, Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center) },
         modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        border = null,
         colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = accentColor.copy(alpha = 0.25f),
+            selectedContainerColor = accentColor.copy(alpha = 0.14f),
             selectedLabelColor = accentColor,
         )
     )
@@ -385,7 +392,7 @@ private fun SoundChip(label: String, selected: Boolean, accentColor: Color, modi
 private fun ToggleRow(label: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-        Switch(checked = checked, enabled = enabled, onCheckedChange = onChange)
+        Switch(checked = checked, enabled = enabled, onCheckedChange = onChange, colors = alarmSwitchColors())
     }
 }
 
