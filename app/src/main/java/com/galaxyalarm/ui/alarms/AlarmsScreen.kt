@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -51,7 +52,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -418,53 +418,81 @@ private fun AlarmCard(row: AlarmRow, onToggle: (Boolean) -> Unit, onClick: () ->
 }
 
 @Composable
-private fun GroupStrip(
+internal fun GroupStrip(
     rows: List<GroupRow>,
     onOpenGroup: (Long) -> Unit,
     onToggle: (com.galaxyalarm.data.entity.AlarmGroup, Boolean) -> Unit,
 ) {
-    val room = LocalConfiguration.current.screenWidthDp / LocalDensity.current.fontScale
-    val columns = when {
-        room < 235 -> 1
-        room < 385 -> 2
-        else -> 3
-    }
-    val sections = remember(rows) { homeGroupSections(rows) }
-    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        Text(
-            "グループ",
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.semantics { heading() },
-        )
-        sections.forEach { (category, groups) ->
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    category.title,
-                    color = OnSurfaceDim,
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.semantics { heading() }.padding(start = 3.dp),
-                )
-                groups.chunked(columns).forEach { groupRow ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        groupRow.forEach { row ->
-                            CompactGroupCard(
-                                row = row,
-                                onOpenGroup = onOpenGroup,
-                                onToggle = onToggle,
-                                modifier = Modifier.weight(1f),
-                            )
+    val sections = remember(rows) { homeGroupSections(rows).toMap() }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val room = maxWidth.value / LocalDensity.current.fontScale
+        val columns = when {
+            room < 215 -> 1
+            room < 318 -> 2
+            else -> 3
+        }
+        val primaryColumns = remember { HomeGroupCategory.entries.filter { it.primaryColumn } }
+
+        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text(
+                "グループ",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { heading() },
+            )
+
+            if (columns == 3 && primaryColumns.any { it in sections }) {
+                // These are columns, not rows: fix the left-to-right category order and
+                // stack every card in its own category, regardless of incoming list order.
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    primaryColumns.forEach { category ->
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            sections[category]?.let { groups ->
+                                HomeGroupHeading(category)
+                                groups.forEach { row ->
+                                    CompactGroupCard(row, onOpenGroup, onToggle, Modifier.fillMaxWidth())
+                                }
+                            }
                         }
-                        repeat(columns - groupRow.size) {
-                            Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+
+            // Large text gets wider cards. Hotels/other groups always stay separate.
+            sections.forEach { (category, groups) ->
+                if (columns < 3 || !category.primaryColumn) {
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        HomeGroupHeading(category)
+                        groups.chunked(columns).forEach { groupRow ->
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                groupRow.forEach { row ->
+                                    CompactGroupCard(row, onOpenGroup, onToggle, Modifier.weight(1f))
+                                }
+                                repeat(columns - groupRow.size) {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
                         }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun HomeGroupHeading(category: HomeGroupCategory) {
+    Text(
+        category.title,
+        color = OnSurfaceDim,
+        style = MaterialTheme.typography.labelMedium,
+        modifier = Modifier.semantics { heading() }.padding(start = 3.dp),
+    )
 }
 
 @Composable

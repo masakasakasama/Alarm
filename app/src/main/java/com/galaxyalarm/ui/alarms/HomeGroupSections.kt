@@ -3,10 +3,10 @@ package com.galaxyalarm.ui.alarms
 import com.galaxyalarm.data.model.isSilentGroup
 import com.galaxyalarm.ui.GroupRow
 
-internal enum class HomeGroupCategory(val title: String) {
-    WAKE_AND_SILENT("音無し・起床"),
-    ROMANCECAR("ロマ"),
-    AT_HOME("在宅"),
+internal enum class HomeGroupCategory(val title: String, val primaryColumn: Boolean = false) {
+    WAKE_AND_SILENT("音無し・起床", primaryColumn = true),
+    ROMANCECAR("ロマ", primaryColumn = true),
+    AT_HOME("在宅", primaryColumn = true),
     HOTEL("ホテル"),
     OTHER("その他"),
 }
