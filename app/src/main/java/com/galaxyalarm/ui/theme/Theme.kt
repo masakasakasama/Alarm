@@ -70,10 +70,10 @@ private val DarkColors = darkColorScheme(
 )
 
 @Composable
-internal fun alarmSwitchColors(active: Color = Ok) = SwitchDefaults.colors(
+internal fun alarmSwitchColors() = SwitchDefaults.colors(
     checkedThumbColor = Ink,
-    checkedTrackColor = active,
-    checkedBorderColor = active,
+    checkedTrackColor = Ok,
+    checkedBorderColor = Ok,
     uncheckedThumbColor = Off,
     uncheckedTrackColor = Surface2,
     uncheckedBorderColor = Color(0xFF758BA6),

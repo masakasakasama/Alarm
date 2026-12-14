@@ -1,7 +1,6 @@
 package com.galaxyalarm.ui.clock
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -40,11 +39,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,11 +59,9 @@ import com.galaxyalarm.ui.components.SectionCard
 import com.galaxyalarm.ui.components.StatusPill
 import com.galaxyalarm.ui.components.WheelPicker
 import com.galaxyalarm.ui.components.pickerBand
-import com.galaxyalarm.ui.rememberCurrentTimeMillis
 import com.galaxyalarm.ui.theme.Accent
 import com.galaxyalarm.ui.theme.AccentDim
 import com.galaxyalarm.ui.theme.AmColor
-import com.galaxyalarm.ui.theme.Bg
 import com.galaxyalarm.ui.theme.Chronograph
 import com.galaxyalarm.ui.theme.Danger
 import com.galaxyalarm.ui.theme.Instrument
@@ -131,70 +124,6 @@ fun StopwatchScreen() {
             Text("ストップウォッチ", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
         }
         item { StopwatchBlock() }
-    }
-}
-
-/** The analog clock is local time; only the verified reservation drives the large readout. */
-@Composable
-fun NextAlarmCard(nextAlarm: AlarmRow?, onAddAlarm: () -> Unit, onEditAlarm: (Long) -> Unit) {
-    val now = rememberCurrentTimeMillis()
-    val onClick = nextAlarm?.let { row -> { onEditAlarm(row.alarm.id) } }
-    val trigger = nextAlarm?.nextTriggerAt
-    val room = (LocalConfiguration.current.screenWidthDp - 70) / LocalDensity.current.fontScale
-    val narrow = room < 278
-    SectionCard(
-        Modifier.fillMaxWidth(),
-        onClick = onClick,
-        contentPadding = 0.dp,
-        backdrop = R.drawable.lumen_horizon,
-    ) {
-        Column {
-            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 18.dp, top = 18.dp, bottom = 14.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("次のアラーム", color = Next, style = MaterialTheme.typography.titleMedium)
-                    if (trigger != null) {
-                        val clock = TimeFormat.clock(trigger)
-                        val digits = buildAnnotatedString {
-                            append(clock)
-                            val suffix = clock.indexOf(' ')
-                            if (suffix > 0) addStyle(SpanStyle(fontSize = 20.sp, color = AmColor), suffix, length)
-                        }
-                        Text(digits, fontSize = (room * .18f).coerceIn(34f, 58f).sp, fontWeight = FontWeight.ExtraBold,
-                            style = MaterialTheme.typography.displayLarge, letterSpacing = (-1).sp)
-                        val day = TimeFormat.nextTriggerDay(trigger, now)
-                        val separator = if (narrow || day.length > 3) "\n" else "  ·  "
-                        Text(day + separator + TimeFormat.remaining(trigger, now),
-                            color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            listOf(nextAlarm.groupName, nextAlarm.alarm.label).filter { it.isNotBlank() }.joinToString("  /  "),
-                            color = AmColor, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    } else {
-                        Text("予定なし", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineLarge)
-                        Text("追加するとここに次回時刻が出ます", color = AmColor, style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-                if (room > 197) {
-                    LiveDial(now, Modifier.weight(if (narrow) .43f else .56f).height(90.dp))
-                }
-            }
-            Row(
-                Modifier.fillMaxWidth().background(Bg.copy(alpha = .83f)).padding(start = 20.dp, end = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    formatLocalDate(now) + (if (narrow) "\n" else "   ") + formatLocalTime(now),
-                    modifier = Modifier.weight(1f), color = AmColor, style = MaterialTheme.typography.bodyMedium,
-                )
-                if (nextAlarm == null) {
-                    TextButton(onClick = onAddAlarm) { Text("+ 追加") }
-                } else {
-                    TextButton(onClick = { onEditAlarm(nextAlarm.alarm.id) }) { Text("編集", fontWeight = FontWeight.Bold) }
-                }
-            }
-        }
     }
 }
 
