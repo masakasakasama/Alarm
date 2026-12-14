@@ -66,9 +66,11 @@ import com.galaxyalarm.ui.AlarmRow
 import com.galaxyalarm.ui.GroupRow
 import com.galaxyalarm.ui.MainViewModel
 import com.galaxyalarm.ui.TimeFormat
+import com.galaxyalarm.ui.clock.HomeClockCard
 import com.galaxyalarm.ui.clock.NextAlarmCard
 import com.galaxyalarm.ui.clock.RunningTimerCard
 import com.galaxyalarm.ui.clock.UpcomingAlarmTile
+import com.galaxyalarm.ui.rememberCurrentTimeState
 import com.galaxyalarm.ui.components.ConfirmAlarmDeleteDialog
 import com.galaxyalarm.ui.components.PillLevel
 import com.galaxyalarm.ui.components.SectionCard
@@ -113,6 +115,7 @@ fun AlarmsScreen(
     var actionTarget by remember { mutableStateOf<AlarmRow?>(null) }
     var deleteTarget by remember { mutableStateOf<AlarmRow?>(null) }
     val allEnabled = rows.isNotEmpty() && rows.all { it.alarm.enabled }
+    val homeClock = if (showingGroup) null else rememberCurrentTimeState()
 
     AlarmListLayout(
         header = {
@@ -127,9 +130,10 @@ fun AlarmsScreen(
         },
     ) {
         // トップレベルでは時計やグループをアラーム一覧より先に表示する。
-        if (!showingGroup) {
+        if (homeClock != null) {
+            item(key = "current_time") { HomeClockCard(homeClock) }
             item(key = "next_alarm") {
-                NextAlarmCard(upcoming.firstOrNull(), onAddAlarm, onEditAlarm)
+                NextAlarmCard(upcoming.firstOrNull(), homeClock, onAddAlarm, onEditAlarm)
             }
             if (upcoming.size > 1) {
                 item(key = "upcoming_alarms") {
