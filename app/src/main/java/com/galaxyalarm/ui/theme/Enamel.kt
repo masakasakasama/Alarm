@@ -3,11 +3,18 @@ package com.galaxyalarm.ui.theme
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
@@ -16,11 +23,18 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 
 /** Paint inside existing card bounds. The host keeps its shape, ripple and hit area. */
 internal fun Modifier.enamel(
@@ -29,26 +43,64 @@ internal fun Modifier.enamel(
     luminous: Boolean = false,
 ) = drawWithCache {
     val corner = CornerRadius(radius.toPx())
-    val edge = Stroke(1.5.dp.toPx())
-    val inset = Brush.verticalGradient(
-        0f to Color.White.copy(alpha = .055f),
-        .48f to Color.Transparent,
-        1f to Color.Black.copy(alpha = .15f),
+    // Soft light across the top plane; no high-contrast outlines around every tile.
+    val plane = Brush.verticalGradient(
+        listOf(Color.White.copy(alpha = .035f), Color.Transparent, Color.Black.copy(alpha = .10f)),
     )
-    val reflection = Brush.radialGradient(
-        colors = listOf(tint.copy(alpha = if (luminous) .19f else .075f), Color.Transparent),
-        center = Offset(size.width * .91f, 0f),
-        radius = (size.width * .78f).coerceAtLeast(1f),
-    )
-    val rim = Brush.linearGradient(
-        0f to Color.White.copy(alpha = .29f),
-        .50f to tint.copy(alpha = .10f),
-        1f to tint.copy(alpha = if (luminous) .60f else .22f),
+    val reflected = Brush.radialGradient(
+        listOf(tint.copy(alpha = if (luminous) .115f else .034f), Color.Transparent),
+        center = Offset(size.width * .87f, 0f),
+        radius = (size.width * .68f).coerceAtLeast(1f),
     )
     onDrawBehind {
-        drawRoundRect(inset, cornerRadius = corner)
-        drawRoundRect(reflection, cornerRadius = corner)
-        drawRoundRect(rim, cornerRadius = corner, style = edge)
+        drawRoundRect(plane, cornerRadius = corner)
+        drawRoundRect(reflected, cornerRadius = corner)
+    }
+}
+
+/** Non-interactive artwork only occupies the space left after measuring the text. */
+@Composable
+internal fun Instrument(
+    @DrawableRes icon: Int,
+    modifier: Modifier,
+    active: Boolean = true,
+) {
+    val bitmap = ImageBitmap.imageResource(icon)
+    val lift by animateFloatAsState(if (active) 1f else 0f, tween(240), label = "Instrument light")
+    Canvas(modifier) {
+        val room = minOf(size.width, size.height * 1.32f)
+        if (room < 32.dp.toPx()) return@Canvas
+        val side = (room * (.91f + .09f * lift)).roundToInt()
+        val x = size.width - room / 2f
+        val y = size.height / 2f + (1f - lift) * 2.dp.toPx()
+        val contact = Offset(x, y + side * .41f)
+        withTransform({
+            scale(1f, .24f, contact)
+        }) {
+            drawCircle(
+                Brush.radialGradient(
+                    listOf(Color.Black.copy(alpha = .65f), Color.Transparent),
+                    center = contact, radius = side * .47f,
+                ),
+                radius = side * .47f, center = contact,
+            )
+        }
+        drawImage(
+            image = bitmap,
+            dstOffset = IntOffset((x - side / 2f).roundToInt(), (y - side / 2f).roundToInt()),
+            dstSize = IntSize(side, side),
+            filterQuality = FilterQuality.Medium,
+            alpha = .74f + .26f * lift,
+        )
+    }
+}
+
+/** Original heading and height, with a decorative tool at the trailing edge. */
+@Composable
+internal fun ToolHeading(title: String, @DrawableRes icon: Int) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+        Instrument(icon, Modifier.weight(1f).height(42.dp))
     }
 }
 
@@ -60,16 +112,16 @@ internal fun ClockTabIcon(@DrawableRes icon: Int, label: String, selected: Boole
         animationSpec = tween(230),
         label = "Tab lift",
     )
-    val pewter = remember { ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(.09f) }) }
+    val pewter = remember { ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(.38f) }) }
     Image(
         painter = painterResource(icon),
         contentDescription = label,
         colorFilter = if (selected) null else pewter,
         modifier = Modifier.size(24.dp).graphicsLayer {
-            scaleX = 1f + .21f * focus
+            scaleX = 1f + .26f * focus
             scaleY = scaleX
             translationY = -1.dp.toPx() * focus
-            alpha = .72f + .28f * focus
+            alpha = .82f + .18f * focus
         },
     )
 }

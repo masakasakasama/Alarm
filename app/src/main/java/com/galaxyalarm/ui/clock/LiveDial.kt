@@ -48,17 +48,17 @@ internal fun LiveDial(now: Long, modifier: Modifier) {
         )
     }
     Canvas(modifier) {
-        val side = minOf(size.width + 4.dp.toPx(), size.height + 20.dp.toPx()).roundToInt()
+        val side = minOf(size.width + 12.dp.toPx(), size.height + 41.dp.toPx()).roundToInt()
         if (side < 48.dp.toPx()) return@Canvas
-        translate(size.width - side + 5.dp.toPx(), (size.height - side) * .5f) {
+        translate(size.width - side + 10.dp.toPx(), (size.height - side) * .5f) {
             val d = side.toFloat()
             drawOval(
                 brush = Brush.radialGradient(
                     listOf(Color.Black.copy(alpha = .52f), Color.Transparent),
-                    center = Offset(.50f, .90f) * d, radius = d * .40f,
+                    center = Offset(.50f, .957f) * d, radius = d * .40f,
                 ),
-                topLeft = Offset(.12f, .83f) * d,
-                size = Size(.80f * d, .14f * d),
+                topLeft = Offset(.12f, .897f) * d,
+                size = Size(.80f * d, .12f * d),
             )
             drawImage(
                 image = face,
@@ -79,7 +79,7 @@ internal fun LiveDial(now: Long, modifier: Modifier) {
             }
             hand((hour + minute / 60f) / 12f, .53f, .043f, Color.White)
             hand(minute / 60f, .77f, .029f, Warn)
-            hand(tick / 60f, .89f, .013f, Ok)
+            hand(tick / 60f, .89f, .014f, Ok)
             drawCircle(AmColor, radius = .039f * d, center = hub)
             drawCircle(Color.White, radius = .014f * d, center = hub - Offset(.007f, .010f) * d)
         }

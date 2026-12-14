@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.galaxyalarm.R
 import com.galaxyalarm.timer.StopwatchController
 import com.galaxyalarm.timer.TimerController
 import com.galaxyalarm.timer.TimerEntry
@@ -53,12 +55,16 @@ import com.galaxyalarm.ui.components.PillLevel
 import com.galaxyalarm.ui.components.SectionCard
 import com.galaxyalarm.ui.components.StatusPill
 import com.galaxyalarm.ui.components.WheelPicker
+import com.galaxyalarm.ui.components.pickerBand
 import com.galaxyalarm.ui.rememberCurrentTimeMillis
 import com.galaxyalarm.ui.theme.Accent
+import com.galaxyalarm.ui.theme.AmColor
 import com.galaxyalarm.ui.theme.Next
 import com.galaxyalarm.ui.theme.Off
 import com.galaxyalarm.ui.theme.Ok
 import com.galaxyalarm.ui.theme.OnSurfaceDim
+import com.galaxyalarm.ui.theme.Surface2
+import com.galaxyalarm.ui.theme.ToolHeading
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
@@ -79,7 +85,7 @@ fun TimerScreen() {
         contentPadding = PaddingValues(vertical = 16.dp)
     ) {
         item {
-            Text("タイマー", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+            ToolHeading("タイマー", R.drawable.lumen_timer)
         }
         items(timers, key = { it.id }) { entry ->
             ActiveTimerCard(entry = entry, onCancel = { TimerController.cancel(context, entry.id) })
@@ -110,7 +116,7 @@ fun StopwatchScreen() {
         contentPadding = PaddingValues(vertical = 16.dp)
     ) {
         item {
-            Text("ストップウォッチ", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+            ToolHeading("ストップウォッチ", R.drawable.lumen_stopwatch)
         }
         item { StopwatchBlock() }
     }
@@ -126,11 +132,11 @@ fun NowCard() {
         val suffix = localTime.lastIndexOf(' ')
         val seconds = localTime.lastIndexOf(':')
         if (seconds in 1 until suffix) {
-            addStyle(SpanStyle(fontSize = 33.sp, color = Accent), seconds, suffix)
-            addStyle(SpanStyle(fontSize = 17.sp, color = OnSurfaceDim), suffix, length)
+            addStyle(SpanStyle(fontSize = 33.sp, color = AmColor), seconds, suffix)
+            addStyle(SpanStyle(fontSize = 17.sp, color = AmColor), suffix, length)
         }
     }
-    SectionCard(Modifier.fillMaxWidth(), luminous = true) {
+    SectionCard(Modifier.fillMaxWidth(), backdrop = R.drawable.lumen_horizon) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column {
                 Text(formatLocalDate(now), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -150,7 +156,7 @@ fun NextAlarmCard(nextAlarm: AlarmRow?, onAddAlarm: () -> Unit, onEditAlarm: (Lo
     SectionCard(Modifier.fillMaxWidth(), onClick = onClick, tint = highlight, luminous = nextAlarm != null) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("次のアラーム", style = MaterialTheme.typography.titleMedium, color = highlight)
+                Text("次のアラーム", style = MaterialTheme.typography.titleMedium, color = OnSurfaceDim)
                 if (nextAlarm == null) {
                     Text("予定なし", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                     Text("追加するとここに次回時刻が出ます", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -165,13 +171,13 @@ fun NextAlarmCard(nextAlarm: AlarmRow?, onAddAlarm: () -> Unit, onEditAlarm: (Lo
                         "所属: ${row.groupName}" + row.alarm.label.takeIf { it.isNotBlank() }?.let { " / $it" }.orEmpty(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Text("タップしてこのアラームを編集", color = MaterialTheme.colorScheme.primary)
+                    Text("タップしてこのアラームを編集", color = OnSurfaceDim, fontSize = 13.sp)
                 }
             }
             if (nextAlarm == null) {
                 TextButton(onClick = onAddAlarm) { Text("+ 追加") }
             } else {
-                TextButton(onClick = { onEditAlarm(nextAlarm.alarm.id) }) { Text("編集") }
+                TextButton(onClick = { onEditAlarm(nextAlarm.alarm.id) }) { Text("編集", color = Accent, fontWeight = FontWeight.Bold) }
             }
         }
     }
@@ -364,7 +370,7 @@ private fun AddTimerForm(history: List<TimerHistoryEntry>, onStart: (Int, Boolea
             Spacer(Modifier.height(8.dp))
             key(resetKey) {
                 Row(
-                    Modifier.fillMaxWidth(),
+                    Modifier.fillMaxWidth().pickerBand(),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -378,7 +384,9 @@ private fun AddTimerForm(history: List<TimerHistoryEntry>, onStart: (Int, Boolea
                 listOf(1, 3, 5, 10).forEach { m ->
                     OutlinedButton(
                         onClick = { hours = 0; minutes = m; seconds = 0; resetKey++ },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.outlinedButtonColors(containerColor = Surface2),
+                        border = null,
                     ) { Text("${m}分") }
                 }
             }
@@ -472,6 +480,7 @@ private fun TimerWheel(label: String, count: Int, value: Int, onChange: (Int) ->
             modifier = Modifier.width(54.dp),
             loop = true,
             visibleCount = 3,
+            showBand = false,
             onSelectedIndex = onChange
         )
         Text(label, modifier = Modifier.padding(start = 2.dp, end = 8.dp),

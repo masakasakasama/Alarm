@@ -1,5 +1,6 @@
 package com.galaxyalarm.ui.groups
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -32,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.galaxyalarm.R
 import com.galaxyalarm.data.entity.AlarmGroup
 import com.galaxyalarm.ui.GroupRow
 import com.galaxyalarm.ui.MainViewModel
@@ -40,6 +42,7 @@ import com.galaxyalarm.ui.components.PillLevel
 import com.galaxyalarm.ui.components.SectionCard
 import com.galaxyalarm.ui.components.StatusPill
 import com.galaxyalarm.ui.theme.Danger
+import com.galaxyalarm.ui.theme.Instrument
 import com.galaxyalarm.ui.theme.Next
 import com.galaxyalarm.ui.theme.Off
 import com.galaxyalarm.ui.theme.Ok
@@ -102,6 +105,17 @@ fun GroupsScreen(vm: MainViewModel, onOpenGroup: (Long) -> Unit) {
     }
 }
 
+// Illustrations never affect group membership, scheduling, or how a name is stored.
+@DrawableRes
+private fun groupArt(name: String) = when {
+    name.startsWith("ホテル") -> R.drawable.lumen_hotel
+    name.startsWith("ロマ") || name.contains("電車") -> R.drawable.lumen_rail
+    name.contains("在宅") -> R.drawable.lumen_home
+    name.contains("出社") || name.contains("仕事") -> R.drawable.lumen_work
+    name.contains("休日") || name.contains("週末") -> R.drawable.lumen_rest
+    else -> R.drawable.lumen_folder
+}
+
 @Composable
 private fun GroupCard(
     row: GroupRow,
@@ -117,12 +131,19 @@ private fun GroupCard(
     SectionCard(modifier = Modifier.fillMaxWidth(), onClick = onOpen, tint = if (row.isOn) Ok else Off) {
         Column {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(row.group.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "有効 ${row.enabledCount} / 全 ${row.totalCount} 件",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    Column {
+                        Text(row.group.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "有効 ${row.enabledCount} / 全 ${row.totalCount} 件",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Instrument(
+                        icon = groupArt(row.group.name),
+                        active = row.isOn,
+                        modifier = Modifier.weight(1f).padding(horizontal = 12.dp).height(46.dp),
                     )
                 }
                 Switch(checked = row.isOn, onCheckedChange = onToggle, colors = alarmSwitchColors())

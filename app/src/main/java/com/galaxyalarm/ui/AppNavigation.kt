@@ -87,7 +87,7 @@ fun AppNavigation(editAlarmRequest: Long? = null) {
                             }
                         },
                         colors = NavigationBarItemDefaults.colors(
-                            indicatorColor = AccentDim,
+                            indicatorColor = AccentDim.copy(alpha = .50f),
                             selectedTextColor = Accent,
                             unselectedTextColor = OnSurfaceDim,
                         ),

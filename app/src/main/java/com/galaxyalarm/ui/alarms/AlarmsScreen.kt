@@ -344,7 +344,7 @@ private fun AlarmCard(row: AlarmRow, onToggle: (Boolean) -> Unit, onClick: () ->
     }
     val surface = MaterialTheme.colorScheme.surface
     val panel by animateColorAsState(
-        targetValue = stateTint.copy(alpha = .055f).compositeOver(surface),
+        targetValue = stateTint.copy(alpha = .045f).compositeOver(surface),
         animationSpec = tween(210),
         label = "Alarm state",
     )

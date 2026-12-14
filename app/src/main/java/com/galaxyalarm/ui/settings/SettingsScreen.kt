@@ -37,6 +37,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.galaxyalarm.BuildConfig
+import com.galaxyalarm.R
 import com.galaxyalarm.automation.RomancecarAutomation
 import com.galaxyalarm.automation.RomancecarDirectSyncSettings
 import com.galaxyalarm.automation.RomancecarDirectSyncWorker
@@ -47,6 +48,7 @@ import com.galaxyalarm.prefs.GlobalAlarmPrefs
 import com.galaxyalarm.ui.MainViewModel
 import com.galaxyalarm.ui.SystemSettings
 import com.galaxyalarm.ui.components.SectionCard
+import com.galaxyalarm.ui.theme.ToolHeading
 import com.galaxyalarm.ui.theme.alarmSwitchColors
 import com.galaxyalarm.update.UpdateChecker
 import kotlinx.coroutines.launch
@@ -75,7 +77,7 @@ fun SettingsScreen(vm: MainViewModel, onOpenLog: () -> Unit, onOpenReliability: 
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("設定", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+        ToolHeading("設定", R.drawable.lumen_gear)
 
         OutlinedButton(onClick = onOpenWorldClock, modifier = Modifier.fillMaxWidth()) {
             Text("世界時計")

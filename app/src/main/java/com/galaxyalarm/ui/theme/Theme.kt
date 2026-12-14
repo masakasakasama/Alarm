@@ -23,17 +23,17 @@ private val Nunito = FontFamily(
 
 // One dark palette: action blue, ice for upcoming times, mint for enabled,
 // slate for OFF, amber for attention and coral for destructive actions.
-val Accent = Color(0xFF91C5FF)
-val AccentDim = Color(0xFF164171)
-val Next = Color(0xFF79E0FF)
+val Accent = Color(0xFF91BDFF)
+val AccentDim = Color(0xFF203962)
+val Next = Color(0xFF77D9FF)
 val Danger = Color(0xFFFF8994)
 val Warn = Color(0xFFFFCA79)
-val Ok = Color(0xFF56E7BE)
-val Bg = Color(0xFF070E19)
-val Surface1 = Color(0xFF101D2F)
-val Surface2 = Color(0xFF20324C)
-val OnSurfaceDim = Color(0xFFB1C2D8)
-val Off = Color(0xFFA4B3C9)
+val Ok = Color(0xFF58E7BC)
+val Bg = Color(0xFF060A12)
+val Surface1 = Color(0xFF121A27)
+val Surface2 = Color(0xFF202D40)
+val OnSurfaceDim = Color(0xFFB2BFD1)
+val Off = Color(0xFF9BAABF)
 val AmColor = Color(0xFFB4D6FF)
 val PmColor = Color(0xFFD0BDFF)
 val Ink = Color(0xFF071728)
@@ -62,8 +62,8 @@ private val DarkColors = darkColorScheme(
     onSurfaceVariant = OnSurfaceDim,
     surfaceContainerLowest = Bg,
     surfaceContainerLow = Surface1,
-    surfaceContainer = Color(0xFF16253A),
-    surfaceContainerHigh = Color(0xFF1B2D46),
+    surfaceContainer = Color(0xFF182333),
+    surfaceContainerHigh = Color(0xFF1E2A3D),
     surfaceContainerHighest = Surface2,
     outline = Color(0xFF8195AF),
     outlineVariant = Color(0xFF40526B),
