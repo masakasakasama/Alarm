@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
@@ -45,13 +46,13 @@ fun SectionCard(
             modifier = modifier,
             shape = shape,
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        ) { Box(Modifier.enamel(20.dp, tint, luminous).padding(contentPadding)) { content() } }
+        ) { Box(Modifier.fillMaxWidth().enamel(20.dp, tint, luminous).padding(contentPadding)) { content() } }
     } else {
         Card(
             modifier = modifier,
             shape = shape,
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        ) { Box(Modifier.enamel(20.dp, tint, luminous).padding(contentPadding)) { content() } }
+        ) { Box(Modifier.fillMaxWidth().enamel(20.dp, tint, luminous).padding(contentPadding)) { content() } }
     }
 }
 
