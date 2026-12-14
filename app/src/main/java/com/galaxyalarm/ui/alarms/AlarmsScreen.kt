@@ -423,7 +423,7 @@ internal fun GroupStrip(
     onOpenGroup: (Long) -> Unit,
     onToggle: (com.galaxyalarm.data.entity.AlarmGroup, Boolean) -> Unit,
 ) {
-    val sections = remember(rows) { homeGroupSections(rows).toMap() }
+    val sections = remember(rows) { homeGroupColumns(rows) }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val room = maxWidth.value / LocalDensity.current.fontScale
         val columns = when {
@@ -431,7 +431,7 @@ internal fun GroupStrip(
             room < 318 -> 2
             else -> 3
         }
-        val primaryColumns = remember { HomeGroupCategory.entries.filter { it.primaryColumn } }
+        val primaryColumns = remember { HomeGroupColumn.entries.filterNot { it == HomeGroupColumn.OTHER } }
 
         Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Text(
@@ -460,9 +460,9 @@ internal fun GroupStrip(
                 }
             }
 
-            // Large text gets wider cards. Hotels/other groups always stay separate.
+            // Large text gets wider cards. Keep other groups separate from the three dedicated columns.
             sections.forEach { (category, groups) ->
-                if (columns < 3 || !category.primaryColumn) {
+                if (columns < 3 || category == HomeGroupColumn.OTHER) {
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         HomeGroupHeading(category)
                         groups.chunked(columns).forEach { groupRow ->
@@ -486,7 +486,7 @@ internal fun GroupStrip(
 }
 
 @Composable
-private fun HomeGroupHeading(category: HomeGroupCategory) {
+private fun HomeGroupHeading(category: HomeGroupColumn) {
     Text(
         category.title,
         color = OnSurfaceDim,

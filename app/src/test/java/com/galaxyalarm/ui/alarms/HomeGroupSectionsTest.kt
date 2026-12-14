@@ -29,20 +29,19 @@ class HomeGroupSectionsTest {
 
         assertEquals(
             listOf(
-                HomeGroupCategory.WAKE_AND_SILENT to listOf(silent, wake),
-                HomeGroupCategory.ROMANCECAR to listOf(earlyTrain, secondTrain, thirdTrain),
-                HomeGroupCategory.AT_HOME to listOf(home, morningHome),
-                HomeGroupCategory.HOTEL to listOf(firstHotel, otherHotel),
-                HomeGroupCategory.OTHER to listOf(other),
+                HomeGroupColumn.SILENT_WAKE_HOME to listOf(silent, wake, home, morningHome),
+                HomeGroupColumn.ROMANCECAR to listOf(earlyTrain, secondTrain, thirdTrain),
+                HomeGroupColumn.HOTEL to listOf(firstHotel, otherHotel),
+                HomeGroupColumn.OTHER to listOf(other),
             ),
-            homeGroupSections(input),
+            homeGroupColumns(input).toList(),
         )
     }
 
     @Test
     fun omitsEmptyHeadingsAndRecognizesExistingSilentAliases() {
         val variants = listOf(row(1, " 音なし "), row(2, "音無"), row(3, "起床"))
-        assertEquals(listOf(HomeGroupCategory.WAKE_AND_SILENT to variants), homeGroupSections(variants))
-        assertEquals(emptyList<Pair<HomeGroupCategory, List<GroupRow>>>(), homeGroupSections(emptyList()))
+        assertEquals(mapOf(HomeGroupColumn.SILENT_WAKE_HOME to variants), homeGroupColumns(variants))
+        assertEquals(emptyMap<HomeGroupColumn, List<GroupRow>>(), homeGroupColumns(emptyList()))
     }
 }

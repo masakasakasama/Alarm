@@ -27,7 +27,7 @@ class HomeGroupColumnsTest {
     fun tilesAreStackedVerticallyInThreeCategoryColumns() {
         val mixedNames = listOf(
             "音無し", "ロマ 8:11発", "ホテル 9:05", "ロマ 8:31発",
-            "在宅", "ロマ 7:37発", "午前在宅", "起床",
+            "在宅", "ロマ 7:37発", "午前在宅", "起床", "ホテル 9:20",
         )
         val rows = mixedNames.mapIndexed { index, name ->
             GroupRow(AlarmGroup(id = index.toLong() + 1, name = name), 0, 1, null)
@@ -52,11 +52,13 @@ class HomeGroupColumnsTest {
         val romance = listOf("ロマ 8:11発", "ロマ 8:31発", "ロマ 7:37発").map(::bounds)
         val home = bounds("在宅")
         val morning = bounds("午前在宅")
-        val hotel = bounds("ホテル 9:05")
+        val hotels = listOf("ホテル 9:05", "ホテル 9:20").map(::bounds)
+        composeRule.onNode(hasText("ロマンスカー")).fetchSemanticsNode()
         assertTrue(silent.left == wake.left && silent.center.y < wake.center.y)
         assertTrue(romance.zipWithNext().all { (a, b) -> a.left == b.left && a.center.y < b.center.y })
-        assertTrue(home.left == morning.left && home.center.y < morning.center.y)
-        assertTrue(silent.left < romance.first().left && romance.first().left < home.left)
-        assertTrue(hotel.top > romance.last().bottom)
+        assertTrue(silent.left == home.left && home.left == morning.left)
+        assertTrue(wake.center.y < home.center.y && home.center.y < morning.center.y)
+        assertTrue(silent.left < romance.first().left && romance.first().left < hotels.first().left)
+        assertTrue(hotels.first().left == hotels.last().left && hotels.first().center.y < hotels.last().center.y)
     }
 }
