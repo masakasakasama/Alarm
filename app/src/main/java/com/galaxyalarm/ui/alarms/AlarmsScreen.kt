@@ -54,6 +54,9 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -421,24 +424,43 @@ private fun GroupStrip(
     onToggle: (com.galaxyalarm.data.entity.AlarmGroup, Boolean) -> Unit,
 ) {
     val room = LocalConfiguration.current.screenWidthDp / LocalDensity.current.fontScale
-    val columns = when { room < 235 -> 1; room < 385 -> 2; else -> 3 }
-    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Text("グループ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        rows.chunked(columns).forEach { groupRow ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                groupRow.forEach { row ->
-                    CompactGroupCard(
-                        row = row,
-                        onOpenGroup = onOpenGroup,
-                        onToggle = onToggle,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                repeat(columns - groupRow.size) {
-                    Spacer(Modifier.weight(1f))
+    val columns = when {
+        room < 235 -> 1
+        room < 385 -> 2
+        else -> 3
+    }
+    val sections = remember(rows) { homeGroupSections(rows) }
+    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Text(
+            "グループ",
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.semantics { heading() },
+        )
+        sections.forEach { (category, groups) ->
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    category.title,
+                    color = OnSurfaceDim,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.semantics { heading() }.padding(start = 3.dp),
+                )
+                groups.chunked(columns).forEach { groupRow ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        groupRow.forEach { row ->
+                            CompactGroupCard(
+                                row = row,
+                                onOpenGroup = onOpenGroup,
+                                onToggle = onToggle,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        repeat(columns - groupRow.size) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
                 }
             }
         }
@@ -472,7 +494,7 @@ private fun CompactGroupCard(
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
                     color = accent ?: Color.Unspecified,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
@@ -481,7 +503,9 @@ private fun CompactGroupCard(
                         checked = row.isOn,
                         colors = alarmSwitchColors(),
                         onCheckedChange = { onToggle(row.group, it) },
-                        modifier = Modifier.scale(0.5f),
+                        modifier = Modifier.scale(0.5f).semantics {
+                            contentDescription = "${row.group.name}の切替"
+                        },
                     )
                 }
             }
