@@ -2,6 +2,7 @@ package com.galaxyalarm.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -20,29 +21,62 @@ private val Nunito = FontFamily(
     Font(R.font.nunito_extrabold, FontWeight.ExtraBold),
 )
 
-// 黒基調 + アクセントブルー。安っぽくならない高コントラスト配色。
-val Accent = Color(0xFF4F8CFF)
-val AccentDim = Color(0xFF2A4A82)
-val Danger = Color(0xFFFF4D5E)
-val Warn = Color(0xFFFFC53D)
-val Ok = Color(0xFF38D39F)
-val Bg = Color(0xFF07070A)
-val Surface1 = Color(0xFF121218)
-val Surface2 = Color(0xFF1B1B23)
-val OnSurfaceDim = Color(0xFF9A9AA6)
+// One dark palette: action blue, ice for upcoming times, mint for enabled,
+// slate for OFF, amber for attention and coral for destructive actions.
+val Accent = Color(0xFF91BDFF)
+val AccentDim = Color(0xFF203962)
+val Next = Color(0xFF77D9FF)
+val Danger = Color(0xFFFF8994)
+val Warn = Color(0xFFFFCA79)
+val Ok = Color(0xFF58E7BC)
+val Bg = Color(0xFF060A12)
+val Surface1 = Color(0xFF121A27)
+val Surface2 = Color(0xFF202D40)
+val OnSurfaceDim = Color(0xFFB2BFD1)
+val Off = Color(0xFF9BAABF)
+val AmColor = Color(0xFFB4D6FF)
+val PmColor = Color(0xFFD0BDFF)
+val Ink = Color(0xFF071728)
+private val Porcelain = Color(0xFFF3F8FF)
 
 private val DarkColors = darkColorScheme(
     primary = Accent,
-    onPrimary = Color.White,
+    onPrimary = Ink,
     primaryContainer = AccentDim,
+    onPrimaryContainer = Porcelain,
     secondary = Ok,
+    onSecondary = Ink,
+    secondaryContainer = Color(0xFF12483F),
+    onSecondaryContainer = Color(0xFFB2FEE6),
+    tertiary = Next,
+    onTertiary = Ink,
     error = Danger,
+    onError = Ink,
+    errorContainer = Color(0xFF712338),
+    onErrorContainer = Color(0xFFFFD9DC),
     background = Bg,
-    onBackground = Color(0xFFF2F2F7),
+    onBackground = Porcelain,
     surface = Surface1,
-    onSurface = Color(0xFFF2F2F7),
+    onSurface = Porcelain,
     surfaceVariant = Surface2,
     onSurfaceVariant = OnSurfaceDim,
+    surfaceContainerLowest = Bg,
+    surfaceContainerLow = Surface1,
+    surfaceContainer = Color(0xFF182333),
+    surfaceContainerHigh = Color(0xFF1E2A3D),
+    surfaceContainerHighest = Surface2,
+    outline = Color(0xFF8195AF),
+    outlineVariant = Color(0xFF40526B),
+)
+
+@Composable
+internal fun alarmSwitchColors() = SwitchDefaults.colors(
+    checkedThumbColor = Ink,
+    checkedTrackColor = Ok,
+    checkedBorderColor = Ok,
+    uncheckedThumbColor = Off,
+    uncheckedTrackColor = Surface2,
+    uncheckedBorderColor = Color(0xFF758BA6),
 )
 
 private val AppTypography = Typography(

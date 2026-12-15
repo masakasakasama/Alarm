@@ -1,19 +1,22 @@
 package com.galaxyalarm.ui.groups
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -28,10 +31,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.galaxyalarm.R
 import com.galaxyalarm.data.entity.AlarmGroup
 import com.galaxyalarm.ui.GroupRow
 import com.galaxyalarm.ui.MainViewModel
@@ -39,6 +45,14 @@ import com.galaxyalarm.ui.TimeFormat
 import com.galaxyalarm.ui.components.PillLevel
 import com.galaxyalarm.ui.components.SectionCard
 import com.galaxyalarm.ui.components.StatusPill
+import com.galaxyalarm.ui.theme.AccentDim
+import com.galaxyalarm.ui.theme.AmColor
+import com.galaxyalarm.ui.theme.Danger
+import com.galaxyalarm.ui.theme.Instrument
+import com.galaxyalarm.ui.theme.OnSurfaceDim
+import com.galaxyalarm.ui.theme.ReservationState
+import com.galaxyalarm.ui.theme.reservationState
+import com.galaxyalarm.ui.theme.alarmSwitchColors
 
 @Composable
 fun GroupsScreen(vm: MainViewModel, onOpenGroup: (Long) -> Unit) {
@@ -53,13 +67,20 @@ fun GroupsScreen(vm: MainViewModel, onOpenGroup: (Long) -> Unit) {
         contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 16.dp)
     ) {
         item {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("グループ", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-                TextButton(onClick = { showAdd = true }) { Text("+ 追加") }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("グループ", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+                    if (rows.isNotEmpty()) {
+                        Text(
+                            "${rows.count { it.isOn }} グループが有効  ·  全 ${rows.size} 件",
+                            color = OnSurfaceDim, style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+                TextButton(
+                    onClick = { showAdd = true },
+                    colors = ButtonDefaults.textButtonColors(containerColor = AccentDim, contentColor = AmColor),
+                ) { Text("+ 追加", fontWeight = FontWeight.Bold) }
             }
         }
         itemsIndexed(rows, key = { _, row -> row.group.id }) { index, row ->
@@ -91,10 +112,21 @@ fun GroupsScreen(vm: MainViewModel, onOpenGroup: (Long) -> Unit) {
             onDismissRequest = { deleteTarget = null },
             title = { Text("グループを削除") },
             text = { Text("「${group.name}」と中のアラームをすべて削除します。") },
-            confirmButton = { TextButton(onClick = { vm.deleteGroup(group); deleteTarget = null }) { Text("削除") } },
+            confirmButton = { TextButton(onClick = { vm.deleteGroup(group); deleteTarget = null }) { Text("削除", color = Danger) } },
             dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("キャンセル") } }
         )
     }
+}
+
+// Illustrations never affect group membership, scheduling, or how a name is stored.
+@DrawableRes
+private fun groupArt(name: String) = when {
+    name.startsWith("ホテル") -> R.drawable.lumen_hotel
+    name.startsWith("ロマ") || name.contains("電車") -> R.drawable.lumen_rail
+    name.contains("在宅") -> R.drawable.lumen_home
+    name.contains("出社") || name.contains("仕事") -> R.drawable.lumen_work
+    name.contains("休日") || name.contains("週末") -> R.drawable.lumen_rest
+    else -> R.drawable.lumen_folder
 }
 
 @Composable
@@ -109,46 +141,53 @@ private fun GroupCard(
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
 ) {
-    SectionCard(modifier = Modifier.fillMaxWidth(), onClick = onOpen) {
-        Column {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(row.group.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+    val status = reservationState(row.isOn, row.nextTriggerAt)
+    SectionCard(
+        modifier = Modifier.fillMaxWidth(), onClick = onOpen,
+        tint = Color.White, contentPadding = 0.dp,
+    ) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+            Row(
+                Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Instrument(groupArt(row.group.name), Modifier.size(68.dp), monochrome = true)
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text(row.group.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Text(
                         "有効 ${row.enabledCount} / 全 ${row.totalCount} 件",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = OnSurfaceDim, style = MaterialTheme.typography.bodyMedium,
                     )
                 }
-                Switch(checked = row.isOn, onCheckedChange = onToggle)
+                Switch(
+                    checked = row.isOn,
+                    onCheckedChange = onToggle,
+                    colors = alarmSwitchColors(),
+                    modifier = Modifier.semantics { contentDescription = "${row.group.name}の切替" },
+                )
             }
-            Spacer(Modifier.height(8.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (row.isOn) {
-                    Text(
+            HorizontalDivider(color = OnSurfaceDim.copy(alpha = .115f))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                when (status) {
+                    ReservationState.NEXT -> Text(
                         "次回 " + TimeFormat.nextTrigger(row.nextTriggerAt),
                         modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        style = MaterialTheme.typography.labelMedium,
+                        color = status.color,
                     )
-                } else {
-                    StatusPill("OFF", PillLevel.WARN)
-                }
-                Row {
-                    IconButton(onClick = onMoveUp, enabled = canMoveUp) {
-                        Icon(Icons.Filled.ArrowUpward, contentDescription = "${row.group.name}を上へ移動")
+                    ReservationState.OFF, ReservationState.MISSING, ReservationState.GROUP_OFF -> {
+                        StatusPill(status.label, if (status == ReservationState.OFF) PillLevel.OFF else PillLevel.WARN)
+                        Spacer(Modifier.weight(1f))
                     }
-                    IconButton(onClick = onMoveDown, enabled = canMoveDown) {
-                        Icon(Icons.Filled.ArrowDownward, contentDescription = "${row.group.name}を下へ移動")
-                    }
-                    TextButton(onClick = onRename) { Text("名前") }
-                    IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, contentDescription = "削除") }
                 }
+                IconButton(onClick = onMoveUp, enabled = canMoveUp) {
+                    Icon(Icons.Filled.ArrowUpward, contentDescription = "${row.group.name}を上へ移動")
+                }
+                IconButton(onClick = onMoveDown, enabled = canMoveDown) {
+                    Icon(Icons.Filled.ArrowDownward, contentDescription = "${row.group.name}を下へ移動")
+                }
+                TextButton(onClick = onRename) { Text("名前") }
+                IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, contentDescription = "削除", tint = Danger) }
             }
         }
     }

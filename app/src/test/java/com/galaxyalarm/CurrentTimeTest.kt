@@ -2,6 +2,8 @@ package com.galaxyalarm
 
 import com.galaxyalarm.ui.TimeFormat
 import com.galaxyalarm.ui.currentTimeFlow
+import com.galaxyalarm.ui.homeClockDate
+import com.galaxyalarm.ui.homeClockText
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -11,6 +13,8 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.util.TimeZone
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CurrentTimeTest {
@@ -51,4 +55,52 @@ class CurrentTimeTest {
         assertEquals("あと 0分", TimeFormat.remaining(time("2026-10-05T06:55:00+09:00"), now))
         assertEquals("まもなく", TimeFormat.remaining(now, now))
     }
+    @Test
+    fun tickerAlignsWithTheNextWallSecondAndRecoversFromClockChanges() = runTest {
+        var offset = 624L
+        val seen = mutableListOf<Long>()
+        val job = backgroundScope.launch {
+            currentTimeFlow { offset + testScheduler.currentTime }.collect { seen.add(it) }
+        }
+        runCurrent()
+        assertEquals(listOf(624L), seen)
+        advanceTimeBy(375L)
+        runCurrent()
+        assertEquals(listOf(624L), seen)
+        advanceTimeBy(1L)
+        runCurrent()
+        assertEquals(listOf(624L, 1000L), seen)
+        offset = 5_114L
+        advanceTimeBy(1000L)
+        runCurrent()
+        assertEquals(6_490L, seen.last())
+        advanceTimeBy(510L)
+        runCurrent()
+        assertEquals(7_000L, seen.last())
+        job.cancel()
+    }
+
+    @Test
+    fun digitalClockShowsLocalHoursMinutesAndSecondsIncludingMidnight() {
+        val tokyo = ZoneId.of("Asia/Tokyo")
+        val beforeMidnight = time("2026-10-04T23:59:59+09:00")
+        assertEquals("23:59:59", homeClockText(beforeMidnight, tokyo))
+        assertEquals("00:00:00", homeClockText(beforeMidnight + 1000, tokyo))
+        assertEquals("2026年10月5日 月曜日", homeClockDate(beforeMidnight + 1000, tokyo))
+    }
+
+    @Test
+    fun digitalClockUsesCurrentDeviceZoneNotTheZoneAtLaunch() {
+        val oldZone = TimeZone.getDefault()
+        val instant = time("2026-10-04T23:59:59+09:00")
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("Asia/Tokyo"))
+            assertEquals("23:59:59", homeClockText(instant))
+            TimeZone.setDefault(TimeZone.getTimeZone("Europe/Berlin"))
+            assertEquals("16:59:59", homeClockText(instant))
+        } finally {
+            TimeZone.setDefault(oldZone)
+        }
+    }
+
 }

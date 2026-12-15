@@ -1,23 +1,28 @@
 package com.galaxyalarm.ui.clock
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Button
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -29,16 +34,19 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.galaxyalarm.R
 import com.galaxyalarm.timer.StopwatchController
 import com.galaxyalarm.timer.TimerController
 import com.galaxyalarm.timer.TimerEntry
@@ -46,15 +54,26 @@ import com.galaxyalarm.timer.TimerHistoryEntry
 import com.galaxyalarm.ui.AlarmRow
 import com.galaxyalarm.ui.MainViewModel
 import com.galaxyalarm.ui.TimeFormat
-import com.galaxyalarm.ui.rememberCurrentTimeMillis
 import com.galaxyalarm.ui.components.PillLevel
 import com.galaxyalarm.ui.components.SectionCard
 import com.galaxyalarm.ui.components.StatusPill
 import com.galaxyalarm.ui.components.WheelPicker
-import kotlinx.coroutines.delay
+import com.galaxyalarm.ui.components.pickerBand
+import com.galaxyalarm.ui.theme.Accent
+import com.galaxyalarm.ui.theme.AccentDim
+import com.galaxyalarm.ui.theme.AmColor
+import com.galaxyalarm.ui.theme.Chronograph
+import com.galaxyalarm.ui.theme.Danger
+import com.galaxyalarm.ui.theme.Instrument
+import com.galaxyalarm.ui.theme.InstrumentButton
+import com.galaxyalarm.ui.theme.Next
+import com.galaxyalarm.ui.theme.Ok
+import com.galaxyalarm.ui.theme.OnSurfaceDim
+import com.galaxyalarm.ui.theme.Surface1
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
+import kotlinx.coroutines.delay
 
 /** タイマー専用タブ。 */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
@@ -108,53 +127,6 @@ fun StopwatchScreen() {
     }
 }
 
-/** 現在時刻(日付+大きな時計)だけのカード。 */
-@Composable
-fun NowCard() {
-    val now = rememberCurrentTimeMillis()
-    SectionCard(Modifier.fillMaxWidth()) {
-        Column {
-            Text(formatLocalDate(now), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(formatLocalTime(now), style = MaterialTheme.typography.displayLarge, fontWeight = FontWeight.Bold)
-        }
-    }
-}
-
-/** 次のアラームだけのカード(現在時刻とは別に表示)。タップで該当アラーム編集。 */
-@Composable
-fun NextAlarmCard(nextAlarm: AlarmRow?, onAddAlarm: () -> Unit, onEditAlarm: (Long) -> Unit) {
-    val now = rememberCurrentTimeMillis()
-    val onClick = nextAlarm?.let { row -> { onEditAlarm(row.alarm.id) } }
-    SectionCard(Modifier.fillMaxWidth(), onClick = onClick) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("次のアラーム", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (nextAlarm == null) {
-                    Text("予定なし", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                    Text("追加するとここに次回時刻が出ます", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    val row = nextAlarm
-                    Text(TimeFormat.clock(row.nextTriggerAt!!), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                    Text(
-                        TimeFormat.remaining(row.nextTriggerAt, now) + " / " + TimeFormat.nextTrigger(row.nextTriggerAt, now),
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        "所属: ${row.groupName}" + row.alarm.label.takeIf { it.isNotBlank() }?.let { " / $it" }.orEmpty(),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text("タップしてこのアラームを編集", color = MaterialTheme.colorScheme.primary)
-                }
-            }
-            if (nextAlarm == null) {
-                TextButton(onClick = onAddAlarm) { Text("+ 追加") }
-            } else {
-                TextButton(onClick = { onEditAlarm(nextAlarm.alarm.id) }) { Text("編集") }
-            }
-        }
-    }
-}
-
 @Composable
 internal fun UpcomingAlarmTile(row: AlarmRow, onEditAlarm: (Long) -> Unit) {
     val alarm = row.alarm
@@ -162,6 +134,7 @@ internal fun UpcomingAlarmTile(row: AlarmRow, onEditAlarm: (Long) -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 TimeFormat.nextTrigger(row.nextTriggerAt),
+                color = Next,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -259,31 +232,41 @@ private fun StopwatchBlock() {
         display = StopwatchController.elapsed()
     }
 
-    SectionCard(Modifier.fillMaxWidth()) {
-        Column {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("ストップウォッチ", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                StatusPill(if (running) "計測中" else "停止", if (running) PillLevel.OK else PillLevel.WARN)
+    Column(Modifier.fillMaxWidth()) {
+        Chronograph(progress = (display % 60_000L) / 60_000f, accent = if (running) Ok else Accent) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Instrument(R.drawable.lumen_stopwatch, Modifier.size(42.dp), active = running)
+                Text(
+                    formatDuration(display), style = MaterialTheme.typography.displayLarge,
+                    fontSize = if (display >= 3_600_000L) 34.sp else 46.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+                StatusPill(if (running) "計測中" else "停止", if (running) PillLevel.OK else PillLevel.OFF)
             }
+        }
+        Spacer(Modifier.height(20.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedButton(
+                onClick = { StopwatchController.lapOrReset() },
+                modifier = Modifier.weight(1f).heightIn(min = 54.dp),
+                colors = ButtonDefaults.outlinedButtonColors(containerColor = Surface1),
+                border = null,
+            ) { Text(if (running) "ラップ" else "リセット") }
+            InstrumentButton(
+                if (running) "停止" else "開始",
+                onClick = { StopwatchController.startStop() },
+                modifier = Modifier.weight(1f),
+            )
+        }
+        laps.take(5).forEachIndexed { index, lap ->
             Spacer(Modifier.height(8.dp))
-            Text(formatDuration(display), style = MaterialTheme.typography.displayLarge, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(
-                    onClick = { StopwatchController.lapOrReset() },
-                    modifier = Modifier.weight(1f)
-                ) { Text(if (running) "ラップ" else "リセット") }
-                Button(
-                    onClick = { StopwatchController.startStop() },
-                    modifier = Modifier.weight(1f)
-                ) { Text(if (running) "停止" else "開始") }
-            }
-            laps.take(5).forEachIndexed { index, lap ->
-                Spacer(Modifier.height(8.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("ラップ ${laps.size - index}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(formatDuration(lap), fontWeight = FontWeight.Bold)
-                }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("ラップ ${laps.size - index}", color = OnSurfaceDim)
+                Text(formatDuration(lap), fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -300,29 +283,26 @@ private fun ActiveTimerCard(entry: TimerEntry, onCancel: () -> Unit) {
         nowTick = System.currentTimeMillis()
     }
     val remaining = ((entry.endAt - nowTick) / 1000L).toInt().coerceAtLeast(0)
-    SectionCard(Modifier.fillMaxWidth()) {
-        Column {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("カウントダウン", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+    val fraction = (entry.endAt - nowTick).toFloat() / (entry.totalSeconds.coerceAtLeast(1) * 1000f)
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Chronograph(fraction, accent = Ok) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 StatusPill("実行中", PillLevel.OK)
+                Text(formatSeconds(remaining), style = MaterialTheme.typography.displayLarge,
+                    fontSize = if (remaining >= 3600) 44.sp else 61.sp, fontWeight = FontWeight.ExtraBold)
+                Text(
+                    "終了: ${TimeFormat.nextTrigger(entry.endAt, nowTick)}",
+                    style = MaterialTheme.typography.bodyMedium, color = OnSurfaceDim,
+                )
+                StatusPill(if (entry.soundOn) "音あり" else "音なし", if (entry.soundOn) PillLevel.AUDIO else PillLevel.OFF)
             }
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(formatSeconds(remaining), style = MaterialTheme.typography.displayLarge, fontWeight = FontWeight.Bold)
-                StatusPill(if (entry.soundOn) "音あり" else "音なし", if (entry.soundOn) PillLevel.OK else PillLevel.WARN)
-            }
-            Text(
-                "終了: ${TimeFormat.nextTrigger(entry.endAt, nowTick)}",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(10.dp))
-            Button(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text("キャンセル") }
         }
+        Spacer(Modifier.height(16.dp))
+        OutlinedButton(
+            onClick = onCancel, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = Danger, containerColor = Danger.copy(alpha = .08f)),
+            border = null,
+        ) { Text("キャンセル") }
     }
 }
 
@@ -335,73 +315,98 @@ private fun AddTimerForm(history: List<TimerHistoryEntry>, onStart: (Int, Boolea
     var resetKey by rememberSaveable { mutableIntStateOf(0) }
     var soundOn by rememberSaveable { mutableStateOf(true) }
     val configuredSeconds = hours * 3600 + minutes * 60 + seconds
-    SectionCard(Modifier.fillMaxWidth()) {
-        Column {
-            Text("新しいタイマー", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(8.dp))
-            key(resetKey) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TimerWheel("時", 24, hours) { hours = it }
-                    TimerWheel("分", 60, minutes) { minutes = it }
-                    TimerWheel("秒", 60, seconds) { seconds = it }
+    Column(Modifier.fillMaxWidth()) {
+        Chronograph(progress = null) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Instrument(R.drawable.lumen_timer, Modifier.size(40.dp))
+                Text("新しいタイマー", style = MaterialTheme.typography.labelMedium, color = OnSurfaceDim)
+                Spacer(Modifier.height(4.dp))
+                key(resetKey) {
+                    Row(
+                        Modifier.fillMaxWidth(.77f).pickerBand(48.dp),
+                        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TimerWheel("時", 24, hours) { hours = it }
+                        TimerWheel("分", 60, minutes) { minutes = it }
+                        TimerWheel("秒", 60, seconds) { seconds = it }
+                    }
                 }
+                Spacer(Modifier.height(32.dp))
             }
-            Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(1, 3, 5, 10).forEach { m ->
-                    OutlinedButton(
-                        onClick = { hours = 0; minutes = m; seconds = 0; resetKey++ },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("${m}分") }
-                }
+        }
+        Spacer(Modifier.height(18.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(1, 3, 5, 10).forEach { m ->
+                OutlinedButton(
+                    onClick = { hours = 0; minutes = m; seconds = 0; resetKey++ },
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = if (configuredSeconds == m * 60) AccentDim else Surface1,
+                        contentColor = if (configuredSeconds == m * 60) Next else OnSurfaceDim,
+                    ),
+                    border = null,
+                ) { Text("${m}分") }
             }
-            if (history.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
-                Text("履歴", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(6.dp))
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    history.forEach { entry ->
-                        OutlinedButton(onClick = {
-                            hours = entry.seconds / 3600
-                            minutes = (entry.seconds / 60) % 60
-                            seconds = entry.seconds % 60
-                            soundOn = entry.soundOn
-                            resetKey++
-                        }) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(formatSeconds(entry.seconds))
-                                Text(
-                                    if (entry.soundOn) "音あり" else "音なし",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+        }
+        if (history.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Text("履歴", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(6.dp))
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                history.forEach { entry ->
+                    OutlinedButton(onClick = {
+                        hours = entry.seconds / 3600
+                        minutes = (entry.seconds / 60) % 60
+                        seconds = entry.seconds % 60
+                        soundOn = entry.soundOn
+                        resetKey++
+                    }) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(formatSeconds(entry.seconds))
+                            Text(
+                                if (entry.soundOn) "音あり" else "音なし",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            Text("終了時の鳴り方", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = soundOn, onClick = { soundOn = true }, label = { Text("音あり") })
-                FilterChip(selected = !soundOn, onClick = { soundOn = false }, label = { Text("音なし(バイブ)") })
-            }
-            Spacer(Modifier.height(10.dp))
-            Button(
-                onClick = { onStart(configuredSeconds, soundOn) },
-                enabled = configuredSeconds > 0,
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("開始") }
         }
+        Spacer(Modifier.height(20.dp))
+        Text("終了時の鳴り方", style = MaterialTheme.typography.titleMedium, color = OnSurfaceDim)
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SoundChoice("音あり", soundOn, Modifier.weight(1f)) { soundOn = true }
+            SoundChoice("音なし(バイブ)", !soundOn, Modifier.weight(1f)) { soundOn = false }
+        }
+        Spacer(Modifier.height(22.dp))
+        InstrumentButton(
+            "開始", onClick = { onStart(configuredSeconds, soundOn) },
+            enabled = configuredSeconds > 0, modifier = Modifier.fillMaxWidth(),
+        )
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SoundChoice(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label, Modifier.fillMaxWidth(), textAlign = TextAlign.Center) },
+        modifier = modifier.heightIn(min = 46.dp),
+        shape = RoundedCornerShape(14.dp),
+        colors = FilterChipDefaults.filterChipColors(
+            containerColor = Surface1, labelColor = OnSurfaceDim,
+            selectedContainerColor = Ok.copy(alpha = .15f), selectedLabelColor = Ok,
+        ),
+        border = null,
+    )
 }
 
 /** アラームタブ(ホーム)に出す「実行中タイマー」カード。実行中のみ表示。 */
@@ -441,18 +446,17 @@ fun RunningTimerCard() {
 }
 
 @Composable
-private fun TimerWheel(label: String, count: Int, value: Int, onChange: (Int) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+private fun RowScope.TimerWheel(label: String, count: Int, value: Int, onChange: (Int) -> Unit) {
+    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
         WheelPicker(
             items = (0 until count).map { it.toString().padStart(2, '0') },
             initialIndex = value.coerceIn(0, count - 1),
-            modifier = Modifier.width(54.dp),
-            loop = true,
-            visibleCount = 3,
-            onSelectedIndex = onChange
+            modifier = Modifier.weight(1f),
+            loop = true, visibleCount = 3, itemHeight = 48.dp,
+            onSelectedIndex = onChange,
         )
-        Text(label, modifier = Modifier.padding(start = 2.dp, end = 8.dp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(label, color = OnSurfaceDim, style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.padding(end = 6.dp))
     }
 }
 

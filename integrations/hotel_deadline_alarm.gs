@@ -1,6 +1,6 @@
 /**
- * Self-addressed point alarms for Galaxy Alarm (Apps Script v9). Needs the Galaxy Alarm build 2.2.43+ for
- * delete confirmations; 2.2.42 keeps working (it simply does not confirm deletions).
+ * Self-addressed point alarms for Galaxy Alarm (Apps Script v9). Needs the Galaxy Alarm build 2.2.45+ for
+ * delete confirmations; 2.2.42-2.2.44 keep working (they simply do not confirm deletions).
  *
  * PASTE (the deployed project has one file, 「コード」):
  *   Delete everything in 「コード」, then paste integrations/romancecar_direct.gs followed by THIS file.

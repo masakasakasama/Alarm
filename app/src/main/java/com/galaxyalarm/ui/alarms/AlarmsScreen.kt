@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,15 +18,16 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -47,8 +49,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,31 +66,26 @@ import com.galaxyalarm.ui.AlarmRow
 import com.galaxyalarm.ui.GroupRow
 import com.galaxyalarm.ui.MainViewModel
 import com.galaxyalarm.ui.TimeFormat
-import com.galaxyalarm.ui.clock.UpcomingAlarmTile
+import com.galaxyalarm.ui.clock.HomeClockCard
 import com.galaxyalarm.ui.clock.NextAlarmCard
-import com.galaxyalarm.ui.clock.NowCard
 import com.galaxyalarm.ui.clock.RunningTimerCard
+import com.galaxyalarm.ui.clock.UpcomingAlarmTile
+import com.galaxyalarm.ui.rememberCurrentTimeState
 import com.galaxyalarm.ui.components.ConfirmAlarmDeleteDialog
 import com.galaxyalarm.ui.components.PillLevel
 import com.galaxyalarm.ui.components.SectionCard
 import com.galaxyalarm.ui.components.StatusPill
-
-private val AmColor = Color(0xFF80DEEA)   // シアン (朝)
-private val PmColor = Color(0xFFCE93D8)   // ラベンダー (午後)
-private const val GROUPS_PER_ROW = 3
-
-// グループの色分け。既存のアクセント（青/緑/黄/赤）と重ならない色を使う。
-private val HotelDepartureColor = Color(0xFFB98CFF) // ホテルから出る: 紫
-private val HomeDepartureColor = Color(0xFFFF9447)  // 家から出る（ロマ）: オレンジ
-private val AtHomeColor = Color(0xFFFF7AC6)         // 在宅: ピンク
-
-/** グループ名から色を決める。該当なし（音無しなど）は null で従来どおり。 */
-internal fun groupAccentColor(name: String): Color? = when {
-    name.startsWith("ホテル") -> HotelDepartureColor
-    name.startsWith("ロマ") -> HomeDepartureColor
-    name.contains("在宅") -> AtHomeColor
-    else -> null
-}
+import com.galaxyalarm.ui.theme.AccentDim
+import com.galaxyalarm.ui.theme.AmColor
+import com.galaxyalarm.ui.theme.Danger
+import com.galaxyalarm.ui.theme.Ink
+import com.galaxyalarm.ui.theme.Next
+import com.galaxyalarm.ui.theme.Off
+import com.galaxyalarm.ui.theme.OnSurfaceDim
+import com.galaxyalarm.ui.theme.ReservationState
+import com.galaxyalarm.ui.theme.reservationState
+import com.galaxyalarm.ui.theme.alarmSwitchColors
+import com.galaxyalarm.ui.theme.enamel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -115,24 +115,25 @@ fun AlarmsScreen(
     var actionTarget by remember { mutableStateOf<AlarmRow?>(null) }
     var deleteTarget by remember { mutableStateOf<AlarmRow?>(null) }
     val allEnabled = rows.isNotEmpty() && rows.all { it.alarm.enabled }
+    val homeClock = if (showingGroup) null else rememberCurrentTimeState()
 
     AlarmListLayout(
         header = {
             AlarmListHeader(
                 title = selectedGroup?.name ?: "アラーム",
-                subtitle = if (showingGroup) null else "グループなしのアラーム",
+                subtitle = null,
                 allEnabled = allEnabled,
-                showEnableSwitch = rows.isNotEmpty(),
+                showEnableSwitch = showingGroup && rows.isNotEmpty(),
                 onToggleAll = { vm.toggleAllAlarms(rows, it) },
                 onAddAlarm = onAddAlarm,
             )
         },
     ) {
         // トップレベルでは時計やグループをアラーム一覧より先に表示する。
-        if (!showingGroup) {
-            item { NowCard() }
+        if (homeClock != null) {
+            item(key = "current_time") { HomeClockCard(homeClock) }
             item(key = "next_alarm") {
-                NextAlarmCard(upcoming.firstOrNull(), onAddAlarm, onEditAlarm)
+                NextAlarmCard(upcoming.firstOrNull(), homeClock, onAddAlarm, onEditAlarm)
             }
             if (upcoming.size > 1) {
                 item(key = "upcoming_alarms") {
@@ -161,6 +162,18 @@ fun AlarmsScreen(
                 }
             }
             item { RunningTimerCard() }
+            if (rows.isNotEmpty()) {
+                item(key = "ungrouped_controls") {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("グループなし", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        Text("全件", style = MaterialTheme.typography.labelSmall, color = OnSurfaceDim)
+                        Switch(
+                            checked = allEnabled, colors = alarmSwitchColors(),
+                            onCheckedChange = { vm.toggleAllAlarms(rows, it) },
+                        )
+                    }
+                }
+            }
         }
 
         alarmHourSections(rows) { row ->
@@ -183,7 +196,7 @@ fun AlarmsScreen(
                             .background(MaterialTheme.colorScheme.error),
                         contentAlignment = Alignment.CenterEnd
                     ) {
-                        Icon(Icons.Filled.Delete, contentDescription = "削除", tint = Color.White,
+                        Icon(Icons.Filled.Delete, contentDescription = "削除", tint = Ink,
                             modifier = Modifier.padding(end = 20.dp))
                     }
                 }
@@ -269,7 +282,7 @@ internal fun LazyListScope.alarmHourSections(
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 2.dp),
+                modifier = Modifier.padding(start = 4.dp),
             )
         }
         items(hourRows.sortedWith(compareBy<AlarmRow> { it.alarm.minute }.thenBy { it.alarm.id }),
@@ -312,10 +325,14 @@ fun AlarmListHeader(
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Switch(
                     checked = allEnabled,
+                    colors = alarmSwitchColors(),
                     onCheckedChange = onToggleAll,
                 )
             }
-            TextButton(onClick = onAddAlarm) { Text("+ 追加") }
+            TextButton(
+                onClick = onAddAlarm,
+                colors = ButtonDefaults.textButtonColors(containerColor = AccentDim, contentColor = AmColor),
+            ) { Text("+ 追加", fontWeight = FontWeight.Bold) }
         }
     }
 }
@@ -323,13 +340,14 @@ fun AlarmListHeader(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AlarmCard(row: AlarmRow, onToggle: (Boolean) -> Unit, onClick: () -> Unit, onLongClick: () -> Unit) {
+    val status = reservationState(row.alarm.enabled, row.nextTriggerAt, row.groupEnabled)
     Card(
         modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick),
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().enamel(18.dp, Color.White).padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             val isAm = row.alarm.hour < 12
@@ -340,66 +358,118 @@ private fun AlarmCard(row: AlarmRow, onToggle: (Boolean) -> Unit, onClick: () ->
                         TimeFormat.hourMinuteOnly(row.alarm.hour, row.alarm.minute),
                         fontSize = 34.sp,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = if (status == ReservationState.OFF) Off else MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         if (isAm) " AM" else " PM",
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (isAm) AmColor else PmColor
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        if (label.isBlank()) Weekdays.label(row.alarm.weekdaysMask) else "$label ・ ${Weekdays.label(row.alarm.weekdaysMask)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(bottom = 3.dp)
+                        color = if (status == ReservationState.OFF) Off else OnSurfaceDim
                     )
                 }
+                Text(
+                    if (label.isBlank()) Weekdays.label(row.alarm.weekdaysMask) else "$label ・ ${Weekdays.label(row.alarm.weekdaysMask)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(bottom = 3.dp)
+                )
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                SoundModePill(row.alarm.soundMode)
-                when {
-                    row.nextTriggerAt != null -> Text(TimeFormat.nextTriggerDay(row.nextTriggerAt), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
-                    row.alarm.enabled && !row.groupEnabled -> StatusPill("G-OFF", PillLevel.WARN)
-                    row.alarm.enabled -> StatusPill("未予約", PillLevel.DANGER)
-                    else -> StatusPill("OFF", PillLevel.WARN)
+                Text(
+                    if (row.alarm.soundMode == SoundMode.SOUND) "音あり" else "音なし",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = OnSurfaceDim,
+                )
+                when (status) {
+                    ReservationState.NEXT -> Text(TimeFormat.nextTriggerDay(row.nextTriggerAt), color = Next, style = MaterialTheme.typography.labelMedium)
+                    ReservationState.GROUP_OFF -> StatusPill(status.label, PillLevel.WARN)
+                    ReservationState.MISSING -> StatusPill(status.label, PillLevel.WARN)
+                    ReservationState.OFF -> StatusPill(status.label, PillLevel.OFF)
                 }
-                Switch(checked = row.alarm.enabled, onCheckedChange = onToggle)
+                Switch(checked = row.alarm.enabled, onCheckedChange = onToggle, colors = alarmSwitchColors())
             }
         }
     }
 }
 
 @Composable
-private fun GroupStrip(
+internal fun GroupStrip(
     rows: List<GroupRow>,
     onOpenGroup: (Long) -> Unit,
     onToggle: (com.galaxyalarm.data.entity.AlarmGroup, Boolean) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Text("グループ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        rows.chunked(GROUPS_PER_ROW).forEach { groupRow ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                groupRow.forEach { row ->
-                    CompactGroupCard(
-                        row = row,
-                        onOpenGroup = onOpenGroup,
-                        onToggle = onToggle,
-                        modifier = Modifier.weight(1f),
-                    )
+    val sections = remember(rows) { homeGroupColumns(rows) }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val room = maxWidth.value / LocalDensity.current.fontScale
+        val columns = when {
+            room < 215 -> 1
+            room < 318 -> 2
+            else -> 3
+        }
+        val primaryColumns = remember { HomeGroupColumn.entries.filterNot { it == HomeGroupColumn.OTHER } }
+
+        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text(
+                "グループ",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { heading() },
+            )
+
+            if (columns == 3 && primaryColumns.any { it in sections }) {
+                // These are columns, not rows: fix the left-to-right category order and
+                // stack every card in its own category, regardless of incoming list order.
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    primaryColumns.forEach { category ->
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            sections[category]?.let { groups ->
+                                HomeGroupHeading(category)
+                                groups.forEach { row ->
+                                    CompactGroupCard(row, onOpenGroup, onToggle, Modifier.fillMaxWidth())
+                                }
+                            }
+                        }
+                    }
                 }
-                repeat(GROUPS_PER_ROW - groupRow.size) {
-                    Spacer(Modifier.weight(1f))
+            }
+
+            // Large text gets wider cards. Keep other groups separate from the three dedicated columns.
+            sections.forEach { (category, groups) ->
+                if (columns < 3 || category == HomeGroupColumn.OTHER) {
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        HomeGroupHeading(category)
+                        groups.chunked(columns).forEach { groupRow ->
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                groupRow.forEach { row ->
+                                    CompactGroupCard(row, onOpenGroup, onToggle, Modifier.weight(1f))
+                                }
+                                repeat(columns - groupRow.size) {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun HomeGroupHeading(category: HomeGroupColumn) {
+    Text(
+        category.title,
+        color = OnSurfaceDim,
+        style = MaterialTheme.typography.labelMedium,
+        modifier = Modifier.semantics { heading() }.padding(start = 3.dp),
+    )
 }
 
 @Composable
@@ -409,18 +479,15 @@ private fun CompactGroupCard(
     onToggle: (com.galaxyalarm.data.entity.AlarmGroup, Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val accent = groupAccentColor(row.group.name)
-    val surface = MaterialTheme.colorScheme.surface
+    val status = reservationState(row.isOn, row.nextTriggerAt)
     Card(
         onClick = { onOpenGroup(row.group.id) },
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = accent?.copy(alpha = 0.16f)?.compositeOver(surface) ?: surface,
-        ),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         modifier = modifier,
     ) {
         Column(
-            Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            Modifier.enamel(14.dp, Color.White).padding(horizontal = 8.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(1.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -428,16 +495,18 @@ private fun CompactGroupCard(
                     row.group.name,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
-                    color = accent ?: Color.Unspecified,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
                 Box(Modifier.requiredSize(30.dp).wrapContentSize(Alignment.Center)) {
                     Switch(
                         checked = row.isOn,
+                        colors = alarmSwitchColors(),
                         onCheckedChange = { onToggle(row.group, it) },
-                        modifier = Modifier.scale(0.5f),
+                        modifier = Modifier.scale(0.5f).semantics {
+                            contentDescription = "${row.group.name}の切替"
+                        },
                     )
                 }
             }
@@ -452,23 +521,14 @@ private fun CompactGroupCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    TimeFormat.nextTrigger(row.nextTriggerAt),
+                    if (status == ReservationState.NEXT) TimeFormat.nextTrigger(row.nextTriggerAt) else status.label,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = status.color,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun SoundModePill(mode: SoundMode) {
-    when (mode) {
-        SoundMode.SOUND -> StatusPill("音あり", PillLevel.OK)
-        SoundMode.VIBRATE_ONLY -> StatusPill("音なし", PillLevel.WARN)
-        SoundMode.SILENT -> StatusPill("音なし", PillLevel.WARN)
     }
 }
