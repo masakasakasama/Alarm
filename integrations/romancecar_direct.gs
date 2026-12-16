@@ -13,7 +13,10 @@ function doPost(e) {
     if (!expected || expected.length < 32 || supplied.token !== expected) {
       return response_({ok: false, error: 'unauthorized'});
     }
-    return response_({ok: true, bookings: findRomancecarBookings_()});
+    // Point alarms (hotel_deadline_alarm.gs, pasted after this file) join the same feed when present.
+    if (typeof pointAlarmHandleRequest_ === 'function') pointAlarmHandleRequest_(supplied);
+    const point = typeof pointAlarmFeed_ === 'function' ? pointAlarmFeed_() : {bookings: [], deletions: []};
+    return response_({ok: true, bookings: findRomancecarBookings_().concat(point.bookings), deletions: point.deletions});
   } catch (error) {
     // Do not return email data, access tokens, or stack traces.
     console.error('Romancecar feed failed:', String(error).slice(0, 100));
