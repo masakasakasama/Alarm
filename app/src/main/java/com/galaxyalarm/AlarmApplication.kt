@@ -4,6 +4,7 @@ import android.app.Application
 import android.app.ActivityManager
 import android.os.Build
 import android.os.UserManager
+import com.galaxyalarm.automation.ChargeModeWorker
 import com.galaxyalarm.automation.RomancecarDirectSyncWorker
 import com.galaxyalarm.data.db.AppDatabase
 import com.galaxyalarm.data.repo.AlarmRepository
@@ -81,6 +82,7 @@ class AlarmApplication : Application() {
             ScheduleHealthWorker.schedule(this)
             RomancecarDirectSyncWorker.schedule(this)
             RomancecarDirectSyncWorker.syncNow(this)
+            ChargeModeWorker.schedule(this)
         }
         if (!startCore && !startUnlocked) return
 
