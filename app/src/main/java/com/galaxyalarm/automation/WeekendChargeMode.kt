@@ -91,7 +91,8 @@ object ChargeModeSignal {
     const val KEYWORD_FULL = "#FULL100"
     const val KEYWORD_PROTECT = "#PROTECT"
 
-    private const val CHANNEL_ID = "charge_mode_signal"
+    private const val CHANNEL_ID = "charge_mode_signal_silent"
+    private const val OLD_CHANNEL_ID = "charge_mode_signal"
     private const val NOTIFICATION_ID = 42_100
 
     /** 通知を出せたら true。 */
@@ -103,10 +104,13 @@ object ChargeModeSignal {
             return false
         }
         val nm = context.getSystemService(NotificationManager::class.java) ?: return false
+        // 既存チャンネルの重要度は変更できないため、新しいチャンネルに切り替えて古いものを削除する
+        nm.deleteNotificationChannel(OLD_CHANNEL_ID)
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "充電モードの合図", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            NotificationChannel(CHANNEL_ID, "充電モードの合図（サイレント）", NotificationManager.IMPORTANCE_LOW).apply {
                 setSound(null, null)
                 enableVibration(false)
+                setShowBadge(false)
             }
         )
         val (title, text) = when (mode) {
@@ -117,6 +121,7 @@ object ChargeModeSignal {
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle(title)
             .setContentText(text)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
             .setSilent(true)
             .setAutoCancel(true)
             .build()
