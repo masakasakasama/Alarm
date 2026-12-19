@@ -53,6 +53,7 @@ object WeekendChargePlanner {
 
     /**
      * 端末のカレンダー（Googleカレンダーの同期分を含む）に、その日の予定があるか。
+     * 場所が入っている予定（外出の予定）だけを数える。家で観るテレビ番組などの場所なしの予定は数えない。
      * 日単位（ユリウス日）で問い合わせるので、終日予定も現地の日付で判定される。
      */
     fun hasPlans(context: Context, day: LocalDate): Boolean {
@@ -65,6 +66,7 @@ object WeekendChargePlanner {
         val projection = arrayOf(
             CalendarContract.Instances.OWNER_ACCOUNT,
             CalendarContract.Instances.SELF_ATTENDEE_STATUS,
+            CalendarContract.Instances.EVENT_LOCATION,
         )
         // カレンダーアプリで非表示にしているカレンダーは数えない
         val selection = "${CalendarContract.Instances.VISIBLE} = 1"
@@ -75,6 +77,8 @@ object WeekendChargePlanner {
                 if ("#holiday@" in owner || "#contacts@" in owner) continue
                 // 招待を辞退した予定は数えない
                 if (cursor.getInt(1) == CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED) continue
+                // 場所が空の予定（家で観るテレビ番組など）は外出ではないので数えない
+                if (cursor.getString(2).isNullOrBlank()) continue
                 return true
             }
         }
