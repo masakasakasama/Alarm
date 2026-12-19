@@ -56,6 +56,7 @@ import com.galaxyalarm.data.model.Weekdays
 import com.galaxyalarm.data.model.isSilentGroup
 import com.galaxyalarm.data.repo.AlarmSaveResult
 import com.galaxyalarm.ui.TimeFormat
+import com.galaxyalarm.ui.components.AlarmPeriodBadge
 import com.galaxyalarm.ui.components.ConfirmAlarmDeleteDialog
 import com.galaxyalarm.ui.components.SectionCard
 import com.galaxyalarm.ui.components.WheelTimePicker
@@ -111,20 +112,15 @@ fun EditAlarmScreen(
         // ── 時間 ──
         Chronograph(progress = ((alarm.hour % 12) * 60 + alarm.minute) / 720f, accent = if (isAm) AmColor else PmColor) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(verticalAlignment = Alignment.Bottom) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         TimeFormat.hourMinuteOnly(alarm.hour, alarm.minute),
                         fontSize = 46.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.alignByBaseline(),
                     )
-                    Text(
-                        if (isAm) " AM" else " PM",
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (isAm) AmColor else PmColor,
-                        modifier = Modifier.padding(bottom = 6.dp)
-                    )
+                    AlarmPeriodBadge(alarm.hour, Modifier.alignByBaseline())
                 }
                 Spacer(Modifier.height(8.dp))
                 WheelTimePicker(hour24 = alarm.hour, minute = alarm.minute) { hour, minute ->

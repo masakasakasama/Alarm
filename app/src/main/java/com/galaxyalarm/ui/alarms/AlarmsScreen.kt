@@ -70,6 +70,7 @@ import com.galaxyalarm.ui.clock.HomeClockCard
 import com.galaxyalarm.ui.clock.NextAlarmCard
 import com.galaxyalarm.ui.clock.RunningTimerCard
 import com.galaxyalarm.ui.clock.UpcomingAlarmTile
+import com.galaxyalarm.ui.components.AlarmPeriodBadge
 import com.galaxyalarm.ui.rememberCurrentTimeState
 import com.galaxyalarm.ui.components.ConfirmAlarmDeleteDialog
 import com.galaxyalarm.ui.components.PillLevel
@@ -350,22 +351,17 @@ private fun AlarmCard(row: AlarmRow, onToggle: (Boolean) -> Unit, onClick: () ->
             Modifier.fillMaxWidth().enamel(18.dp, Color.White).padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val isAm = row.alarm.hour < 12
             val label = row.alarm.label.trim()
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.Bottom) {
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(
                         TimeFormat.hourMinuteOnly(row.alarm.hour, row.alarm.minute),
                         fontSize = 34.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (status == ReservationState.OFF) Off else MaterialTheme.colorScheme.onSurface
+                        color = if (status == ReservationState.OFF) Off else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.alignByBaseline(),
                     )
-                    Text(
-                        if (isAm) " AM" else " PM",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (status == ReservationState.OFF) Off else OnSurfaceDim
-                    )
+                    AlarmPeriodBadge(row.alarm.hour, Modifier.alignByBaseline())
                 }
                 Text(
                     if (label.isBlank()) Weekdays.label(row.alarm.weekdaysMask) else "$label ・ ${Weekdays.label(row.alarm.weekdaysMask)}",
