@@ -128,9 +128,14 @@ object ChargeModeSignal {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setSilent(true)
             .setAutoCancel(true)
+            .setTimeoutAfter(20_000)
             .build()
         nm.notify(NOTIFICATION_ID, notification)
         return true
+    }
+
+    fun cancel(context: Context) {
+        context.getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
     }
 }
 
@@ -150,6 +155,9 @@ class ChargeModeWorker(
         if (prefs.getString(KEY_LAST_MODE, null) != mode.name) {
             if (ChargeModeSignal.post(context, mode)) {
                 prefs.edit { putString(KEY_LAST_MODE, mode.name) }
+                // ルーチンは通知が届いた時点で動くので、15秒後に消して通知パネルに残さない
+                kotlinx.coroutines.delay(15_000)
+                ChargeModeSignal.cancel(context)
             }
         }
         return Result.success()
