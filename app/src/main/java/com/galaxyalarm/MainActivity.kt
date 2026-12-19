@@ -10,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,6 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.galaxyalarm.automation.ChargeModeWorker
+import com.galaxyalarm.automation.WeekendChargePlanner
 import com.galaxyalarm.ring.ActiveAlarms
 import com.galaxyalarm.ring.AlarmStopController
 import com.galaxyalarm.ui.AppNavigation
@@ -51,6 +54,12 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
             notificationPermissionResolved = true
             maybeRecoverFullScreenPermission()
+            requestCalendarPermissionIfNeeded()
+        }
+
+    private val calendarPermLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) ChargeModeWorker.runNow(this)
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -130,8 +139,22 @@ class MainActivity : ComponentActivity() {
                 notificationPermissionResolved = true
             } else {
                 notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                return
             }
         }
+        requestCalendarPermissionIfNeeded()
+    }
+
+    /** 週末の予定に合わせたバッテリー保護の切り替え用。通知許可の確認が済んでから1回だけ尋ねる。 */
+    private fun requestCalendarPermissionIfNeeded() {
+        if (WeekendChargePlanner.hasCalendarPermission(this)) {
+            ChargeModeWorker.runNow(this)
+            return
+        }
+        val prefs = getSharedPreferences("charge_mode", MODE_PRIVATE)
+        if (prefs.getBoolean("calendar_permission_asked", false)) return
+        prefs.edit { putBoolean("calendar_permission_asked", true) }
+        calendarPermLauncher.launch(Manifest.permission.READ_CALENDAR)
     }
 
     private fun maybeRecoverFullScreenPermission() {
