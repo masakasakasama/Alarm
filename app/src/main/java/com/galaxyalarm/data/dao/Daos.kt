@@ -35,6 +35,8 @@ interface AlarmGroupDao {
 
 @Dao
 interface AlarmItemDao {
+    @Query("SELECT * FROM alarm_items WHERE id > :afterId ORDER BY id ASC LIMIT :limit")
+    suspend fun getPageAfter(afterId: Long, limit: Int): List<AlarmItem>
     @Insert suspend fun insert(item: AlarmItem): Long
     @Update suspend fun update(item: AlarmItem)
     @Delete suspend fun delete(item: AlarmItem)

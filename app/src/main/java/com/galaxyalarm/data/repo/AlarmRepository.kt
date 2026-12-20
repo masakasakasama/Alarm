@@ -50,6 +50,7 @@ class AlarmRepository(
     suspend fun getVisibleGroups() = groupDao.getAll().filterNot { isDefaultGroupName(it.name) }
     suspend fun getAlarms() = alarmDao.getAll()
     suspend fun getAlarm(id: Long) = alarmDao.getById(id)
+    internal suspend fun getAppFunctionAlarmPage(afterId: Long, limit: Int) = alarmDao.getPageAfter(afterId, limit)
     suspend fun getGroup(id: Long) = groupDao.getById(id)
     suspend fun getAllScheduled() = occurrenceDao.getAllScheduled()
     suspend fun enabledCountInGroup(groupId: Long) = alarmDao.enabledCountInGroup(groupId)
@@ -481,6 +482,13 @@ class AlarmRepository(
     suspend fun deleteAlarm(item: AlarmItem) {
         scheduler.cancelAlarm(item.id)
         alarmDao.delete(item)
+    }
+
+    /** For explicit confirmation: refuse to delete a record that changed after it was shown. */
+    internal suspend fun deleteAlarmIfUnchanged(snapshot: AlarmItem): Boolean = saveMutex.withLock {
+        if (alarmDao.getById(snapshot.id) != snapshot) return@withLock false
+        deleteAlarm(snapshot)
+        true
     }
 
     /** ONは予約成功後、OFFは予約取消成功後にDBへ反映する。 */
