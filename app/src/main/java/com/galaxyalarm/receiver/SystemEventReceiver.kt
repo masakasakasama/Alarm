@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.UserManager
 import android.util.Log
 import com.galaxyalarm.AlarmApplication
+import com.galaxyalarm.automation.ChargeModeWorker
 import com.galaxyalarm.notify.NotificationHelper
 import com.galaxyalarm.reliability.ScheduleHealthWorker
 import com.galaxyalarm.widget.NextAlarmWidgetProvider
@@ -19,10 +20,14 @@ class SystemEventReceiver : BroadcastReceiver() {
         Log.i(TAG, "system event: $action")
         val app = context.applicationContext as AlarmApplication
         app.initializeAvailable()
+        val unlocked = context.getSystemService(UserManager::class.java).isUserUnlocked
+        if (unlocked && action in CHARGE_RECOVERY_ACTIONS) {
+            ChargeModeWorker.schedule(context)
+            ChargeModeWorker.runNow(context)
+        }
         val container = app.containerOrNull() ?: return
         container.reliabilityStore.lastSystemEvent = action
         container.reliabilityStore.lastSystemEventAt = System.currentTimeMillis()
-        val unlocked = context.getSystemService(UserManager::class.java).isUserUnlocked
         if (unlocked) {
             ScheduleHealthWorker.schedule(context)
             runCatching { com.galaxyalarm.timer.TimerController.init(context) }
@@ -62,6 +67,13 @@ class SystemEventReceiver : BroadcastReceiver() {
 
     companion object {
         private const val TAG = "SystemEventReceiver"
+        private val CHARGE_RECOVERY_ACTIONS = setOf(
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_TIMEZONE_CHANGED,
+            Intent.ACTION_USER_UNLOCKED,
+        )
         private val SUPPORTED_ACTIONS = setOf(
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_LOCKED_BOOT_COMPLETED,

@@ -83,6 +83,7 @@ class AlarmApplication : Application() {
             RomancecarDirectSyncWorker.schedule(this)
             RomancecarDirectSyncWorker.syncNow(this)
             ChargeModeWorker.schedule(this)
+            ChargeModeWorker.runNow(this)
         }
         if (!startCore && !startUnlocked) return
 

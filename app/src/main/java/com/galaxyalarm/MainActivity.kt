@@ -99,6 +99,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Retries an undelivered charge hint after a user grants notification permission.
+        ChargeModeWorker.runNow(this)
         maybeRecoverFullScreenPermission()
         val app = application as AlarmApplication
         val container = app.container

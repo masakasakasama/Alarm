@@ -107,6 +107,10 @@
         </receiver>
 
         <receiver
+            android:name=".automation.ChargeNightReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".update.UpdateInstallReceiver"
             android:exported="false" />
 
