@@ -22,8 +22,8 @@ android {
         applicationId = "com.galaxyalarm"
         minSdk = 26
         targetSdk = 36
-        versionCode = 104
-        versionName = "2.2.49"
+        versionCode = 105
+        versionName = "2.2.50"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
     }
@@ -84,7 +84,17 @@ android {
     }
 }
 
+// The app, not the dependency module, owns the aggregated Android AppSearch inventory.
+ksp {
+    arg("appfunctions:aggregateAppFunctions", "true")
+}
+
 dependencies {
+    // Newer AppFunctions builds require SDK 37 and AGP 9.1; keep the existing Android 36 toolchain.
+    implementation(libs.androidx.appfunctions.runtime)
+    implementation(libs.androidx.appfunctions.service)
+    ksp(libs.androidx.appfunctions.compiler)
+
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)

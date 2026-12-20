@@ -43,6 +43,12 @@
             </intent-filter>
         </activity>
 
+        <!-- App Functions deletion still requires a tap in this non-exported screen. -->
+        <activity
+            android:name=".appfunctions.ConfirmAppFunctionDeleteActivity"
+            android:exported="false"
+            android:excludeFromRecents="true" />
+
         <!-- 鳴動用 全画面アクティビティ。通知専用の独立taskとして扱う。 -->
         <activity
             android:name=".ring.AlarmRingActivity"
