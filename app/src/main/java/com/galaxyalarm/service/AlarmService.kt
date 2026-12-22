@@ -50,6 +50,8 @@ class AlarmService : Service() {
     private val autoStopRunnables = mutableMapOf<Long, Runnable>()
     private val processingOccurrences = mutableSetOf<Long>()
     private val confirmedOutputOccurrences = mutableSetOf<Long>()
+    /** 鳴動ごとの再生設定。上に重なった鳴動が止まった時の復帰に使う。メインスレッド専用。 */
+    private val playbacks = mutableMapOf<Long, Playback>()
     @Volatile private var stopping = false
     private var wakeLock: PowerManager.WakeLock? = null
 
@@ -143,17 +145,11 @@ class AlarmService : Service() {
                             NotificationHelper.FOREGROUND_ID,
                             notifier.buildAlarmNotification(occ.id, alarm.id, alarm.label, timeText)
                         )
-                        player.stop()
-                        player.start(
-                            alarm.soundMode,
-                            alarm.ringtoneUri,
-                            alarm.vibrationEnabled,
-                            alarm.vibrationPattern,
-                            globalPrefs.fadeInSeconds,
-                            globalPrefs.fadeInStartVolume,
+                        play(
+                            occ.id,
+                            playbackOf(alarm),
                             onOutputStarted = { outputResult.complete(true) },
                             onOutputFailed = { outputResult.complete(false) },
-                            onPlaybackRecovered = { logPlaybackRecovery(occ.id) },
                         )
                         if (shouldLaunchFullScreen()) launchRingActivity(occ.id, alarm.id)
                         scheduleAutoStop(occ.id, alarm.autoStopMinutes)
@@ -231,11 +227,14 @@ class AlarmService : Service() {
                             NotificationHelper.FOREGROUND_ID,
                             notifier.buildAlarmNotification(occurrenceId, -1L, emergency.label, emergency.timeText)
                         )
-                        player.start(
-                            com.galaxyalarm.data.model.SoundMode.VIBRATE_ONLY,
-                            null,
-                            true,
-                            com.galaxyalarm.data.model.VibrationPattern.LONG,
+                        play(
+                            occurrenceId,
+                            Playback(
+                                com.galaxyalarm.data.model.SoundMode.VIBRATE_ONLY,
+                                null,
+                                true,
+                                com.galaxyalarm.data.model.VibrationPattern.LONG,
+                            ),
                         )
                         if (shouldLaunchFullScreen()) launchRingActivity(occurrenceId, -1L)
                         scheduleAutoStop(occurrenceId, 1)
@@ -310,15 +309,16 @@ class AlarmService : Service() {
                 NotificationHelper.FOREGROUND_ID,
                 notifier.buildAlarmNotification(id, -1L, label, timeText)
             )
-            player.stop()
-            player.start(
-                soundMode,
-                null,
-                true,
-                com.galaxyalarm.data.model.VibrationPattern.SHORT,
-                fadeInSeconds,
-                fadeInStartVolume,
-                onPlaybackRecovered = { logPlaybackRecovery(id) },
+            play(
+                id,
+                Playback(
+                    soundMode,
+                    null,
+                    true,
+                    com.galaxyalarm.data.model.VibrationPattern.SHORT,
+                    fadeInSeconds,
+                    fadeInStartVolume,
+                ),
             )
             if (shouldLaunchFullScreen()) launchRingActivity(id, -1L)
             scheduleAutoStop(id, 5)
@@ -456,28 +456,81 @@ class AlarmService : Service() {
             synchronized(confirmedOutputOccurrences) {
                 confirmedOutputOccurrences.remove(occurrenceId)
             }
+            playbacks.remove(occurrenceId)
             ActiveAlarms.remove(occurrenceId)
             val top = ActiveAlarms.top()
             if (top == null) {
                 finishService()
-            } else {
-                // 次のアラームの音/バイブへ切り替え。
-                scope.launch {
-                    val alarm = container.db.alarmDao().getById(top.alarmId)
-                    handler.post {
-                        player.stop()
-                        if (alarm != null) {
-                            player.start(alarm.soundMode, alarm.ringtoneUri, alarm.vibrationEnabled, alarm.vibrationPattern, globalPrefs.fadeInSeconds, globalPrefs.fadeInStartVolume)
-                            startForeground(
-                                NotificationHelper.FOREGROUND_ID,
-                                notifier.buildAlarmNotification(top.occurrenceId, top.alarmId, top.label, top.timeText)
-                            )
-                        }
+                return@post
+            }
+            // 残った鳴動の音/バイブへ切り替え。タイマー・テストはDBに無いので、開始時の設定で復帰する。
+            val saved = playbacks[top.occurrenceId]
+            if (saved != null) {
+                resume(top, saved)
+                return@post
+            }
+            // 設定を記録していない鳴動(画面側で復元した表示など)だけDBを引く。
+            // 見つからなくても、まだ止められていない鳴動を無音にはしない。
+            scope.launch {
+                val alarm = runCatching { container.db.alarmDao().getById(top.alarmId) }.getOrNull()
+                handler.post {
+                    if (ActiveAlarms.top()?.occurrenceId == top.occurrenceId) {
+                        resume(top, alarm?.let(::playbackOf) ?: Playback())
                     }
                 }
             }
         }
     }
+
+    private fun resume(active: ActiveAlarm, playback: Playback) {
+        if (stopping || dismissalStore.isDismissed(active.occurrenceId)) return
+        play(active.occurrenceId, playback)
+        startForeground(
+            NotificationHelper.FOREGROUND_ID,
+            notifier.buildAlarmNotification(active.occurrenceId, active.alarmId, active.label, active.timeText)
+        )
+    }
+
+    /** 今の音を止めて切り替える。設定は、後で上の鳴動が止まった時に戻せるよう記録する。 */
+    private fun play(
+        occurrenceId: Long,
+        playback: Playback,
+        onOutputStarted: () -> Unit = {},
+        onOutputFailed: () -> Unit = {},
+    ) {
+        playbacks[occurrenceId] = playback
+        player.stop()
+        player.start(
+            playback.soundMode,
+            playback.ringtoneUri,
+            playback.vibrationEnabled,
+            playback.vibrationPattern,
+            playback.fadeInSeconds,
+            playback.fadeInStartVolume,
+            onOutputStarted = onOutputStarted,
+            onOutputFailed = onOutputFailed,
+            onPlaybackRecovered = { logPlaybackRecovery(occurrenceId) },
+        )
+    }
+
+    private fun playbackOf(alarm: com.galaxyalarm.data.entity.AlarmItem) = Playback(
+        alarm.soundMode,
+        alarm.ringtoneUri,
+        alarm.vibrationEnabled,
+        alarm.vibrationPattern,
+        globalPrefs.fadeInSeconds,
+        globalPrefs.fadeInStartVolume,
+    )
+
+    private data class Playback(
+        val soundMode: com.galaxyalarm.data.model.SoundMode = com.galaxyalarm.data.model.SoundMode.SOUND,
+        val ringtoneUri: String? = null,
+        val vibrationEnabled: Boolean = true,
+        val vibrationPattern: com.galaxyalarm.data.model.VibrationPattern =
+            com.galaxyalarm.data.model.VibrationPattern.LONG,
+        val fadeInSeconds: Int = 0,
+        val fadeInStartVolume: Int = GlobalAlarmPrefs.DEFAULT_FADE_IN_START_VOLUME,
+    )
 
     private fun handleStopAll() {
         AlarmStopController.stopAllNow(this)
@@ -502,6 +555,7 @@ class AlarmService : Service() {
         super.onDestroy()
         autoStopRunnables.values.forEach { handler.removeCallbacks(it) }
         autoStopRunnables.clear()
+        playbacks.clear()
         synchronized(confirmedOutputOccurrences) { confirmedOutputOccurrences.clear() }
         ActiveAlarms.clear()
         player.stop()
