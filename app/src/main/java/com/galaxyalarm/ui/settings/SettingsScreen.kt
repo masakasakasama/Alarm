@@ -1,5 +1,6 @@
 package com.galaxyalarm.ui.settings
 
+import android.app.NotificationManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -51,6 +52,7 @@ import com.galaxyalarm.ui.components.SectionCard
 import com.galaxyalarm.ui.theme.ToolHeading
 import com.galaxyalarm.ui.theme.alarmSwitchColors
 import com.galaxyalarm.update.UpdateChecker
+import com.galaxyalarm.widget.NextAlarmWidgetProvider
 import kotlinx.coroutines.launch
 
 @Composable
@@ -131,6 +133,8 @@ fun SettingsScreen(vm: MainViewModel, onOpenLog: () -> Unit, onOpenReliability: 
                 }
             }
         }
+
+        LockScreenCard(globalPrefs)
 
         // 信頼性チェックは下タブから外したため、設定の最上部から開けるようにする。
         SectionCard(Modifier.fillMaxWidth()) {
@@ -404,5 +408,48 @@ fun SettingsScreen(vm: MainViewModel, onOpenLog: () -> Unit, onOpenReliability: 
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun LockScreenCard(prefs: GlobalAlarmPrefs) {
+    val context = LocalContext.current
+    var enabled by remember { mutableStateOf(prefs.showNextAlarmOnLockScreen) }
+    var status by remember { mutableStateOf("") }
+
+    SectionCard(Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("ロック画面に次のアラームを表示", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("通知で表示（音・振動なし）", modifier = Modifier.weight(1f))
+                Switch(
+                    colors = alarmSwitchColors(),
+                    checked = enabled,
+                    onCheckedChange = {
+                        enabled = it
+                        prefs.showNextAlarmOnLockScreen = it
+                        NextAlarmWidgetProvider.refresh(context.applicationContext)
+                        val allowed = context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+                        status = if (it && !allowed) "通知が許可されていません。通知を許可してください" else ""
+                        if (it && !allowed) SystemSettings.openNotificationSettings(context)
+                    }
+                )
+            }
+            if (SystemSettings.isSamsungDevice()) {
+                Text(
+                    "ウィジェットで表示: ロック画面を長押し > ウィジェットを追加 > Galaxy 時計。" +
+                        "一覧に出ない場合は、Good LockのLockStarでアプリウィジェットとして追加できます。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedButton(
+                    onClick = {
+                        status = if (SystemSettings.openGoodLock(context)) "" else "Good Lockを開けませんでした。Galaxy Storeで「Good Lock」を検索してください"
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Good Lockを開く") }
+            }
+            if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall)
+        }
     }
 }

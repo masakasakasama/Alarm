@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Galaxy標準のロック画面ウィジェット選択画面が provider XML から読む Samsung 独自属性。
+     公式ドキュメントは無い。lockAndAod=2 は他のフラグの並びからの推定で、実機確認が必要。 -->
+<resources>
+    <attr name="targetHost">
+        <flag name="home" value="1" />
+        <flag name="lockAndAod" value="2" />
+    </attr>
+    <attr name="widgetStyle">
+        <flag name="colorful" value="1" />
+        <flag name="monotone" value="2" />
+    </attr>
+    <attr name="widgetSize">
+        <flag name="tiny" value="1" />
+        <flag name="small" value="2" />
+    </attr>
+</resources>

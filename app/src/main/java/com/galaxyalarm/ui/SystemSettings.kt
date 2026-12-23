@@ -85,6 +85,17 @@ object SystemSettings {
         }
     }
 
+    /** LockStarの入口になるGood Lockを開く。未導入ならGalaxy Storeの配布ページへ。 */
+    fun openGoodLock(context: Context): Boolean {
+        val intent = context.packageManager.getLaunchIntentForPackage(GOOD_LOCK_PACKAGE)
+            ?: Intent(Intent.ACTION_VIEW, Uri.parse("samsungapps://ProductDetail/$GOOD_LOCK_PACKAGE"))
+        return runCatching {
+            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.isSuccess
+    }
+
+    private const val GOOD_LOCK_PACKAGE = "com.samsung.android.goodlock"
+
     fun openAppDetails(context: Context) {
         runCatching {
             context.startActivity(

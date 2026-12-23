@@ -4,6 +4,7 @@ import com.galaxyalarm.data.entity.AlarmGroup
 import com.galaxyalarm.data.entity.AlarmItem
 import com.galaxyalarm.data.entity.ScheduledOccurrence
 import com.galaxyalarm.data.model.OccurrenceStatus
+import com.galaxyalarm.widget.nextWidgetRefreshAt
 import com.galaxyalarm.widget.selectNextWidgetAlarm
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -109,6 +110,23 @@ class NextAlarmWidgetSelectorTest {
         )
 
         assertNull(result)
+    }
+
+    @Test
+    fun refreshesRightAfterAnAlarmLaterToday() {
+        val noon = 12 * HOUR
+        assertEquals(15 * HOUR + 1_000L, nextWidgetRefreshAt(15 * HOUR, noon, UTC))
+    }
+
+    @Test
+    fun refreshesAtMidnightWhenTheAlarmIsTomorrow() {
+        val noon = 12 * HOUR
+        assertEquals(24 * HOUR + 1_000L, nextWidgetRefreshAt(31 * HOUR, noon, UTC))
+    }
+
+    private companion object {
+        const val HOUR = 3_600_000L
+        val UTC: java.util.TimeZone = java.util.TimeZone.getTimeZone("UTC")
     }
 
     private fun occurrence(

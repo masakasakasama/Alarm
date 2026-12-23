@@ -63,11 +63,47 @@ class NotificationHelper(private val context: Context) {
             setShowBadge(false)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
-        nm.createNotificationChannels(listOf(alarm, service, health, alerts, timer))
+        // 「サイレント通知」を隠す設定でもロック画面に残るよう、重要度は DEFAULT のまま音と振動だけ切る。
+        val nextAlarm = NotificationChannel(
+            CHANNEL_NEXT_ALARM,
+            "次のアラーム（ロック画面）",
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = "次に鳴るアラームをロック画面に表示"
+            setSound(null, null)
+            enableVibration(false)
+            setShowBadge(false)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        }
+        nm.createNotificationChannels(listOf(alarm, service, health, alerts, timer, nextAlarm))
     }
 
     fun cancelObsoleteNextAlarmStatus() {
         runCatching { nm.cancel(OBSOLETE_NEXT_ALARM_STATUS_ID) }
+    }
+
+    /** 次のアラームをロック画面に出す常駐通知。音も振動も出さない。 */
+    fun showNextAlarm(clock: String, detail: String, triggerAt: Long) {
+        val notification = NotificationCompat.Builder(context, CHANNEL_NEXT_ALARM)
+            .setSmallIcon(R.drawable.ic_alarm_mono)
+            .setContentTitle("次のアラーム $clock")
+            .setContentText(detail)
+            .setWhen(triggerAt)
+            .setShowWhen(true)
+            .setUsesChronometer(true)
+            .setChronometerCountDown(true)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setLocalOnly(true)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setContentIntent(mainActivityPendingIntent(NEXT_ALARM_REQUEST_CODE))
+            .build()
+        runCatching { nm.notify(NEXT_ALARM_ID, notification) }
+    }
+
+    fun cancelNextAlarm() {
+        runCatching { nm.cancel(NEXT_ALARM_ID) }
     }
 
     /** 実行中タイマーの常駐通知。残り時間をカウントダウン表示し、キャンセル操作を提供する。 */
@@ -238,6 +274,7 @@ class NotificationHelper(private val context: Context) {
         const val CHANNEL_HEALTH = "schedule_health"
         const val CHANNEL_RELIABILITY_ALERT = "alarm_reliability_alerts"
         const val CHANNEL_TIMER = "timer_running"
+        const val CHANNEL_NEXT_ALARM = "next_alarm_lock_screen"
         const val FOREGROUND_ID = 42
         const val RELIABILITY_ALERT_ID = 43
         const val TIMER_ID_BASE = 44
@@ -245,6 +282,8 @@ class NotificationHelper(private val context: Context) {
         const val EXTRA_ALARM_LABEL = "extra_alarm_label"
         const val EXTRA_ALARM_TIME_TEXT = "extra_alarm_time_text"
         private const val OBSOLETE_NEXT_ALARM_STATUS_ID = 45
+        private const val NEXT_ALARM_ID = 9045
+        private const val NEXT_ALARM_REQUEST_CODE = 7003
         private const val RELIABILITY_NOTIFICATION_REQUEST_CODE = 7001
         private const val LOADING_NOTIFICATION_REQUEST_CODE = 7002
     }

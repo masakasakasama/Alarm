@@ -23,6 +23,11 @@ class GlobalAlarmPrefs(context: Context) {
             v.coerceIn(MIN_FADE_IN_START_VOLUME, MAX_FADE_IN_START_VOLUME)
         ).apply()
 
+    /** 次のアラームをロック画面の通知としても表示する。 */
+    var showNextAlarmOnLockScreen: Boolean
+        get() = sp.getBoolean("showNextAlarmOnLockScreen", false)
+        set(v) = sp.edit().putBoolean("showNextAlarmOnLockScreen", v).apply()
+
     companion object {
         const val MIN_FADE_IN_START_VOLUME = 0
         const val MAX_FADE_IN_START_VOLUME = 50

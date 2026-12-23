@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 0x2000 は One UI のロック画面用カテゴリ（標準Androidには無い）。 -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:description="@string/lock_widget_description"
+    android:initialLayout="@layout/widget_next_alarm_lock_wide"
+    android:minWidth="110dp"
+    android:minHeight="40dp"
+    android:previewLayout="@layout/widget_next_alarm_lock_wide"
+    android:resizeMode="none"
+    android:targetCellWidth="2"
+    android:targetCellHeight="1"
+    android:updatePeriodMillis="1800000"
+    android:widgetCategory="0x2000"
+    app:targetHost="lockAndAod"
+    app:widgetSize="small"
+    app:widgetStyle="monotone" />

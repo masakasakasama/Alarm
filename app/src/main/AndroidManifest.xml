@@ -22,6 +22,11 @@
     <!-- 週末の予定に合わせたバッテリー保護の切り替え（WeekendChargeMode.kt）で予定の有無だけを読む -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
 
+    <!-- 設定画面からGood Lock(LockStar)を開くため -->
+    <queries>
+        <package android:name="com.samsung.android.goodlock" />
+    </queries>
+
     <application
         android:name=".AlarmApplication"
         android:allowBackup="true"
@@ -131,6 +136,37 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/next_alarm_small_widget_info" />
+        </receiver>
+
+        <!-- Galaxy標準のロック画面ウィジェット（One UI専用カテゴリ）。ホーム用とは別に登録する。 -->
+        <receiver
+            android:name=".widget.NextAlarmLockTinyWidgetProvider"
+            android:exported="true"
+            android:label="@string/lock_widget_title">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/next_alarm_lock_tiny_info" />
+            <meta-data
+                android:name="samsung.appwidget.monotone.info"
+                android:resource="@xml/next_alarm_lock_tiny_samsung" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.NextAlarmLockWideWidgetProvider"
+            android:exported="true"
+            android:label="@string/lock_widget_title">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/next_alarm_lock_wide_info" />
+            <meta-data
+                android:name="samsung.appwidget.monotone.info"
+                android:resource="@xml/next_alarm_lock_wide_samsung" />
         </receiver>
 
     </application>

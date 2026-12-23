@@ -15,6 +15,8 @@ import android.widget.RemoteViews
 import com.galaxyalarm.MainActivity
 import com.galaxyalarm.R
 import com.galaxyalarm.data.db.AppDatabase
+import com.galaxyalarm.notify.NotificationHelper
+import com.galaxyalarm.prefs.GlobalAlarmPrefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -39,16 +41,24 @@ class NextAlarmWidgetProvider : AppWidgetProvider() {
     companion object {
         private val widgetScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-        /** 通常+1x1の両ウィジェットをまとめて更新する。 */
+        /** ホーム用・ロック画面用の全ウィジェットと、ロック画面の通知をまとめて更新する。 */
         fun refresh(context: Context, onComplete: (() -> Unit)? = null) {
             val appContext = context.applicationContext
-            val manager = AppWidgetManager.getInstance(context) ?: run {
-                onComplete?.invoke()
-                return
-            }
-            val ids = manager.getAppWidgetIds(ComponentName(context, NextAlarmWidgetProvider::class.java))
-            val smallIds = manager.getAppWidgetIds(ComponentName(context, NextAlarmSmallWidgetProvider::class.java))
-            if (ids.isEmpty() && smallIds.isEmpty()) {
+            val manager: AppWidgetManager? = AppWidgetManager.getInstance(context)
+            fun idsOf(provider: Class<out AppWidgetProvider>): IntArray =
+                manager?.getAppWidgetIds(ComponentName(context, provider)) ?: IntArray(0)
+
+            val ids = idsOf(NextAlarmWidgetProvider::class.java)
+            val smallIds = idsOf(NextAlarmSmallWidgetProvider::class.java)
+            val lockTinyIds = idsOf(NextAlarmLockTinyWidgetProvider::class.java)
+            val lockWideIds = idsOf(NextAlarmLockWideWidgetProvider::class.java)
+            val showNotification = GlobalAlarmPrefs(appContext).showNextAlarmOnLockScreen
+            val notifications = NotificationHelper(appContext)
+            if (!showNotification) notifications.cancelNextAlarm()
+            if (
+                !showNotification && ids.isEmpty() && smallIds.isEmpty() &&
+                lockTinyIds.isEmpty() && lockWideIds.isEmpty()
+            ) {
                 cancelBoundaryRefresh(appContext)
                 onComplete?.invoke()
                 return
@@ -58,10 +68,23 @@ class NextAlarmWidgetProvider : AppWidgetProvider() {
                 try {
                     val next = loadNextAlarm(appContext)
                     ids.forEach { id ->
-                        manager.updateAppWidget(id, buildView(appContext, next))
+                        manager?.updateAppWidget(id, buildView(appContext, next))
                     }
                     smallIds.forEach { id ->
-                        manager.updateAppWidget(id, buildSmallView(appContext, next))
+                        manager?.updateAppWidget(id, buildSmallView(appContext, next))
+                    }
+                    lockTinyIds.forEach { id ->
+                        manager?.updateAppWidget(id, buildLockTinyView(appContext, next))
+                    }
+                    lockWideIds.forEach { id ->
+                        manager?.updateAppWidget(id, buildLockWideView(appContext, next))
+                    }
+                    if (showNotification) {
+                        if (next == null) {
+                            notifications.cancelNextAlarm()
+                        } else {
+                            notifications.showNextAlarm(next.clock, detailLabel(next), next.time)
+                        }
                     }
                     scheduleBoundaryRefresh(appContext, next?.time)
                 } catch (error: Exception) {
@@ -88,6 +111,22 @@ class NextAlarmWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.widget_small_root, openAlarmIntent(context, next?.alarmId))
             return views
         }
+
+        private fun buildLockTinyView(context: Context, next: WidgetAlarm?): RemoteViews =
+            RemoteViews(context.packageName, R.layout.widget_next_alarm_lock_tiny).apply {
+                setTextViewText(R.id.widget_lock_time, next?.clock ?: "なし")
+                setOnClickPendingIntent(R.id.widget_lock_root, openAlarmIntent(context, next?.alarmId))
+            }
+
+        private fun buildLockWideView(context: Context, next: WidgetAlarm?): RemoteViews =
+            RemoteViews(context.packageName, R.layout.widget_next_alarm_lock_wide).apply {
+                setTextViewText(R.id.widget_lock_time, next?.clock ?: "予定なし")
+                setTextViewText(R.id.widget_lock_label, next?.let(::detailLabel) ?: "次のアラーム")
+                setOnClickPendingIntent(R.id.widget_lock_root, openAlarmIntent(context, next?.alarmId))
+            }
+
+        private fun detailLabel(next: WidgetAlarm): String =
+            "${dayLabel(next.time)} ・ ${next.displayName}"
 
         private suspend fun loadNextAlarm(context: Context): WidgetAlarm? {
             val db = AppDatabase.get(context)
@@ -116,7 +155,7 @@ class NextAlarmWidgetProvider : AppWidgetProvider() {
                 views.setTextViewText(R.id.widget_time, next.clock)
                 views.setTextViewText(
                     R.id.widget_label,
-                    "${dayLabel(next.time)} ・ ${next.displayName}"
+                    detailLabel(next)
                 )
             }
             views.setOnClickPendingIntent(R.id.widget_root, openAlarmIntent(context, next?.alarmId))
@@ -151,10 +190,7 @@ class NextAlarmWidgetProvider : AppWidgetProvider() {
             alarmManager.cancel(pendingIntent)
             if (triggerAtMillis == null) return
 
-            val refreshAt = maxOf(
-                triggerAtMillis + BOUNDARY_REFRESH_DELAY_MS,
-                System.currentTimeMillis() + MIN_REFRESH_DELAY_MS,
-            )
+            val refreshAt = nextWidgetRefreshAt(triggerAtMillis, System.currentTimeMillis())
             runCatching {
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()) {
                     alarmManager.setExactAndAllowWhileIdle(
@@ -222,8 +258,6 @@ class NextAlarmWidgetProvider : AppWidgetProvider() {
         private const val ACTION_REFRESH_AT_BOUNDARY =
             "com.galaxyalarm.widget.action.REFRESH_AT_ALARM_BOUNDARY"
         private const val BOUNDARY_REFRESH_REQUEST_CODE = 810_001
-        private const val BOUNDARY_REFRESH_DELAY_MS = 1_000L
-        private const val MIN_REFRESH_DELAY_MS = 250L
         private const val TAG = "NextAlarmWidget"
     }
 }
@@ -237,6 +271,20 @@ private data class WidgetAlarm(
 
 /** 1x1 のコンパクト版「次のアラーム」ウィジェット(⏰+時刻のみ)。 */
 class NextAlarmSmallWidgetProvider : AppWidgetProvider() {
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        NextAlarmWidgetProvider.refresh(context)
+    }
+}
+
+/** Galaxyのロック画面用 1x1（アイコン+時刻）。 */
+class NextAlarmLockTinyWidgetProvider : AppWidgetProvider() {
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        NextAlarmWidgetProvider.refresh(context)
+    }
+}
+
+/** Galaxyのロック画面用 2x1（時刻+日付とグループ名）。 */
+class NextAlarmLockWideWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         NextAlarmWidgetProvider.refresh(context)
     }
