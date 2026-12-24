@@ -43,8 +43,9 @@ class SystemEventReceiver : BroadcastReceiver() {
                         container.repository.rescheduleAll("system:$action")
                     }
                 }
+                // 点検より先に、プロセスが止められる前に完了まで待つ。
+                NextAlarmWidgetProvider.refreshNow(context)
                 val report = if (unlocked) container.reliabilityChecker.runCheck() else null
-                if (unlocked) NextAlarmWidgetProvider.refresh(context)
                 if (report?.hasCritical == true) {
                     val issues = report.items.filter { !it.ok }.joinToString("、") { it.title }
                     NotificationHelper(context).showReliabilityWarning(

@@ -11,6 +11,7 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.galaxyalarm.AlarmApplication
 import com.galaxyalarm.notify.NotificationHelper
+import com.galaxyalarm.widget.NextAlarmWidgetProvider
 import java.util.concurrent.TimeUnit
 
 class ScheduleHealthWorker(
@@ -31,6 +32,8 @@ class ScheduleHealthWorker(
             if (report.hasRepairableScheduleProblem && app.container.permissions.canScheduleExactAlarms()) {
                 report = app.container.reliabilityChecker.repair(reason)
             }
+            // DBに変化が無くても、消えた表示や次回更新の予約を3時間ごとに復旧する。
+            NextAlarmWidgetProvider.refreshNow(applicationContext)
             if (report.hasCritical) {
                 val issues = report.items.filter { !it.ok }.joinToString("、") { it.title }
                 NotificationHelper(applicationContext).showReliabilityWarning(

@@ -113,6 +113,22 @@ class NextAlarmWidgetSelectorTest {
     }
 
     @Test
+    fun occurrenceWithoutASystemReservationIsSkipped() {
+        val result = selectNextWidgetAlarm(
+            alarms = listOf(alarm),
+            groups = listOf(enabledGroup),
+            occurrences = listOf(
+                occurrence(id = 1L, alarmId = alarm.id, triggerAt = now + 60_000L),
+                occurrence(id = 2L, alarmId = alarm.id, triggerAt = now + 120_000L),
+            ),
+            now = now,
+            isReserved = { it.id != 1L },
+        )
+
+        assertEquals(now + 120_000L, result?.triggerAtMillis)
+    }
+
+    @Test
     fun refreshesRightAfterAnAlarmLaterToday() {
         val noon = 12 * HOUR
         assertEquals(15 * HOUR + 1_000L, nextWidgetRefreshAt(15 * HOUR, noon, UTC))

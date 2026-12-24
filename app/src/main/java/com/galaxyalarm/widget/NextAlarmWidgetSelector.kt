@@ -18,6 +18,7 @@ internal fun selectNextWidgetAlarm(
     groups: List<AlarmGroup>,
     occurrences: List<ScheduledOccurrence>,
     now: Long,
+    isReserved: (ScheduledOccurrence) -> Boolean = { true },
 ): WidgetAlarmCandidate? {
     val alarmsById = alarms.associateBy { it.id }
     val groupsById = groups.associateBy { it.id }
@@ -27,11 +28,15 @@ internal fun selectNextWidgetAlarm(
             occurrence.status == OccurrenceStatus.SCHEDULED &&
                 occurrence.triggerAtMillis > now
         }
+        // 同時刻の優先順はアプリ内の「次のアラーム」と同じ。
+        .sortedWith(compareBy<ScheduledOccurrence> { it.triggerAtMillis }.thenBy { it.alarmId })
         .mapNotNull { occurrence ->
             val alarm = alarmsById[occurrence.alarmId] ?: return@mapNotNull null
             val group = groupsById[alarm.groupId] ?: return@mapNotNull null
             val canStillRing = alarm.enabled || occurrence.snoozeCount > 0
             if (!canStillRing || !group.enabled) return@mapNotNull null
+            // OS側に予約が無いものは鳴らないので、アプリ内表示と同じく出さない。
+            if (!isReserved(occurrence)) return@mapNotNull null
 
             WidgetAlarmCandidate(
                 alarm = alarm,
@@ -39,7 +44,7 @@ internal fun selectNextWidgetAlarm(
                 triggerAtMillis = occurrence.triggerAtMillis,
             )
         }
-        .minByOrNull { it.triggerAtMillis }
+        .firstOrNull()
 }
 
 /** 次に表示を作り直す時刻。鳴動直後か、「明日」が「今日」に変わる日付の変わり目の早い方。 */

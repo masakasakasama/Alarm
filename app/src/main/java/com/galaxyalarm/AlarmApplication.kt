@@ -86,6 +86,17 @@ class AlarmApplication : Application() {
         }
         if (!startCore && !startUnlocked) return
 
+        if (startCore) {
+            appScope.launch {
+                NextAlarmWidgetProvider.keepInSync(
+                    context = this@AlarmApplication,
+                    db = current.db,
+                    reservationChanges = current.scheduler.reservationChanges,
+                    isReserved = current.scheduler::hasSystemReservation,
+                )
+            }
+        }
+
         appScope.launch {
             if (startUnlocked) {
                 if (!current.reliabilityStore.presetsSeeded) {
@@ -115,6 +126,7 @@ class AlarmApplication : Application() {
                 current.reliabilityStore.lastBuildFingerprint != fingerprint
             ) "os-build-changed" else if (unlocked) "app-start" else "locked-boot-start"
             current.repository.rescheduleAll(reason)
+            NextAlarmWidgetProvider.refreshNow(this@AlarmApplication)
 
             if (unlocked) {
                 val report = current.reliabilityChecker.runCheck()
@@ -126,7 +138,6 @@ class AlarmApplication : Application() {
                         message = "OS更新または権限変更の影響で要対応項目があります: $issues"
                     )
                 }
-                NextAlarmWidgetProvider.refresh(this@AlarmApplication)
             }
         }
     }

@@ -2,6 +2,7 @@ package com.galaxyalarm
 
 import com.galaxyalarm.ui.TimeFormat
 import com.galaxyalarm.ui.currentTimeFlow
+import com.galaxyalarm.ui.germanyClockText
 import com.galaxyalarm.ui.homeClockDate
 import com.galaxyalarm.ui.homeClockText
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -87,6 +88,12 @@ class CurrentTimeTest {
         assertEquals("23:59:59", homeClockText(beforeMidnight, tokyo))
         assertEquals("00:00:00", homeClockText(beforeMidnight + 1000, tokyo))
         assertEquals("2026年10月5日 月曜日", homeClockDate(beforeMidnight + 1000, tokyo))
+    }
+
+    @Test
+    fun germanyClockFollowsSummerAndWinterTime() {
+        assertEquals("ドイツ 12/24(木) 01:30", germanyClockText(time("2026-12-24T09:30:00+09:00")))
+        assertEquals("ドイツ 7/1(水) 02:30", germanyClockText(time("2026-07-01T09:30:00+09:00")))
     }
 
     @Test

@@ -31,6 +31,7 @@ import com.galaxyalarm.R
 import com.galaxyalarm.ui.AlarmRow
 import com.galaxyalarm.ui.TimeFormat
 import com.galaxyalarm.ui.components.SectionCard
+import com.galaxyalarm.ui.germanyClockText
 import com.galaxyalarm.ui.homeClockDate
 import com.galaxyalarm.ui.homeClockText
 import com.galaxyalarm.ui.theme.AmColor
@@ -54,6 +55,7 @@ internal fun HomeClockCard(clock: State<Long>) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    GermanyTime(clock)
                     Text(
                         "現在時刻",
                         color = AmColor,
@@ -87,6 +89,12 @@ private fun DigitalReadout(clock: State<Long>, size: TextUnit) {
 private fun ClockDate(clock: State<Long>) {
     val date by remember(clock) { derivedStateOf(structuralEqualityPolicy()) { homeClockDate(clock.value) } }
     Text(date, style = MaterialTheme.typography.bodyMedium, color = AmColor)
+}
+
+@Composable
+private fun GermanyTime(clock: State<Long>) {
+    val text by remember(clock) { derivedStateOf(structuralEqualityPolicy()) { germanyClockText(clock.value) } }
+    Text(text, style = MaterialTheme.typography.labelSmall, color = OnSurfaceDim, maxLines = 1, softWrap = false)
 }
 
 @Composable

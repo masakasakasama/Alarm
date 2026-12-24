@@ -36,5 +36,11 @@ private val HomeClockDate = DateTimeFormatter.ofPattern("uuuu年M月d日 EEEE", 
 internal fun homeClockText(millis: Long, zone: ZoneId = ZoneId.systemDefault()): String =
     HomeClockDigits.format(Instant.ofEpochMilli(millis).atZone(zone))
 
+private val GermanyZone = ZoneId.of("Europe/Berlin") // 夏時間は自動で切り替わる
+private val GermanyClock = DateTimeFormatter.ofPattern("M/d(E) HH:mm", Locale.JAPAN)
+
+internal fun germanyClockText(millis: Long): String =
+    "ドイツ " + GermanyClock.format(Instant.ofEpochMilli(millis).atZone(GermanyZone))
+
 internal fun homeClockDate(millis: Long, zone: ZoneId = ZoneId.systemDefault()): String =
     HomeClockDate.format(Instant.ofEpochMilli(millis).atZone(zone))

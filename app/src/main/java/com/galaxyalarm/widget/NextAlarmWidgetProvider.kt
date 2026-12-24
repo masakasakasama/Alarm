@@ -5,6 +5,7 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -12,27 +13,48 @@ import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import android.widget.RemoteViews
+import com.galaxyalarm.AlarmApplication
 import com.galaxyalarm.MainActivity
 import com.galaxyalarm.R
 import com.galaxyalarm.data.db.AppDatabase
+import com.galaxyalarm.data.entity.ScheduledOccurrence
 import com.galaxyalarm.notify.NotificationHelper
 import com.galaxyalarm.prefs.GlobalAlarmPrefs
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.util.Calendar
 import java.util.Locale
 
-class NextAlarmWidgetProvider : AppWidgetProvider() {
+/** 更新が終わるまでプロセスを維持する、全ウィジェット共通の受信処理。 */
+abstract class NextAlarmProviderBase : AppWidgetProvider() {
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        refresh(context)
+        refreshAsync(context)
     }
 
+    protected fun refreshAsync(context: Context) {
+        // onReceive を経由しない呼び出しでは null になる。
+        val pendingResult: BroadcastReceiver.PendingResult? = goAsync()
+        NextAlarmWidgetProvider.refresh(context) { pendingResult?.finish() }
+    }
+}
+
+class NextAlarmWidgetProvider : NextAlarmProviderBase() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == ACTION_REFRESH_AT_BOUNDARY) {
-            val pendingResult = goAsync()
-            refresh(context) { pendingResult.finish() }
+            refreshAsync(context)
             return
         }
         super.onReceive(context, intent)
@@ -41,57 +63,117 @@ class NextAlarmWidgetProvider : AppWidgetProvider() {
     companion object {
         private val widgetScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+        /** 読み込みと反映を直列化し、古い内容が後から上書きするのを防ぐ。 */
+        private val refreshMutex = Mutex()
+
         /** ホーム用・ロック画面用の全ウィジェットと、ロック画面の通知をまとめて更新する。 */
         fun refresh(context: Context, onComplete: (() -> Unit)? = null) {
             val appContext = context.applicationContext
-            val manager: AppWidgetManager? = AppWidgetManager.getInstance(context)
-            fun idsOf(provider: Class<out AppWidgetProvider>): IntArray =
-                manager?.getAppWidgetIds(ComponentName(context, provider)) ?: IntArray(0)
-
-            val ids = idsOf(NextAlarmWidgetProvider::class.java)
-            val smallIds = idsOf(NextAlarmSmallWidgetProvider::class.java)
-            val lockTinyIds = idsOf(NextAlarmLockTinyWidgetProvider::class.java)
-            val lockWideIds = idsOf(NextAlarmLockWideWidgetProvider::class.java)
-            val showNotification = GlobalAlarmPrefs(appContext).showNextAlarmOnLockScreen
-            val notifications = NotificationHelper(appContext)
-            if (!showNotification) notifications.cancelNextAlarm()
-            if (
-                !showNotification && ids.isEmpty() && smallIds.isEmpty() &&
-                lockTinyIds.isEmpty() && lockWideIds.isEmpty()
-            ) {
-                cancelBoundaryRefresh(appContext)
-                onComplete?.invoke()
-                return
-            }
-
             widgetScope.launch {
                 try {
-                    val next = loadNextAlarm(appContext)
-                    ids.forEach { id ->
-                        manager?.updateAppWidget(id, buildView(appContext, next))
-                    }
-                    smallIds.forEach { id ->
-                        manager?.updateAppWidget(id, buildSmallView(appContext, next))
-                    }
-                    lockTinyIds.forEach { id ->
-                        manager?.updateAppWidget(id, buildLockTinyView(appContext, next))
-                    }
-                    lockWideIds.forEach { id ->
-                        manager?.updateAppWidget(id, buildLockWideView(appContext, next))
-                    }
-                    if (showNotification) {
-                        if (next == null) {
-                            notifications.cancelNextAlarm()
-                        } else {
-                            notifications.showNextAlarm(next.clock, detailLabel(next), next.time)
-                        }
-                    }
-                    scheduleBoundaryRefresh(appContext, next?.time)
-                } catch (error: Exception) {
-                    Log.e(TAG, "Failed to refresh next alarm widget", error)
+                    refreshNow(appContext)
                 } finally {
                     onComplete?.invoke()
                 }
+            }
+        }
+
+        /** 更新の完了まで待つ版。データを開けない間は表示を変えない。 */
+        suspend fun refreshNow(context: Context) = withContext(Dispatchers.IO) {
+            val app = context.applicationContext
+            val container = runCatching { (app as? AlarmApplication)?.containerOrNull() }.getOrNull()
+                ?: return@withContext
+            try {
+                refreshNow(app, container.db, container.scheduler::hasSystemReservation)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.e(TAG, "Failed to refresh next alarm widget", error)
+            }
+        }
+
+        /**
+         * アラーム・グループ・予約のどれかが変わるたびに更新し続ける。
+         * 変更元の処理が更新を呼び忘れても、ここで必ず表示が追いつく。
+         */
+        suspend fun keepInSync(
+            context: Context,
+            db: AppDatabase,
+            reservationChanges: Flow<Long>,
+            isReserved: (ScheduledOccurrence) -> Boolean,
+        ) {
+            combine(
+                db.alarmDao().observeAll(),
+                db.groupDao().observeAll(),
+                db.occurrenceDao().observeScheduled(),
+                reservationChanges,
+            ) { _, _, _, _ -> }
+                .conflate()
+                .onEach {
+                    delay(CHANGE_SETTLE_MS) // 予約の入れ替え途中を表示しない
+                    refreshNow(context.applicationContext, db, isReserved)
+                }
+                .retryWhen { error, _ ->
+                    Log.e(TAG, "Widget sync failed; restarting", error)
+                    delay(RETRY_DELAY_MS)
+                    true
+                }
+                .collect()
+        }
+
+        internal suspend fun refreshNow(
+            appContext: Context,
+            db: AppDatabase,
+            isReserved: (ScheduledOccurrence) -> Boolean,
+        ) = withContext(Dispatchers.IO) {
+            refreshMutex.withLock {
+                val manager: AppWidgetManager? = AppWidgetManager.getInstance(appContext)
+                // 再起動後の初回ロック解除前は、OSがウィジェットの照会を拒否する。
+                fun idsOf(provider: Class<out AppWidgetProvider>): IntArray =
+                    runCatching { manager?.getAppWidgetIds(ComponentName(appContext, provider)) }
+                        .getOrNull() ?: IntArray(0)
+
+                val targets = listOf<Pair<IntArray, (WidgetAlarm?) -> RemoteViews>>(
+                    idsOf(NextAlarmWidgetProvider::class.java) to { next: WidgetAlarm? -> buildView(appContext, next) },
+                    idsOf(NextAlarmSmallWidgetProvider::class.java) to { next: WidgetAlarm? -> buildSmallView(appContext, next) },
+                    idsOf(NextAlarmLockTinyWidgetProvider::class.java) to { next: WidgetAlarm? -> buildLockTinyView(appContext, next) },
+                    idsOf(NextAlarmLockWideWidgetProvider::class.java) to { next: WidgetAlarm? -> buildLockWideView(appContext, next) },
+                )
+                val showNotification = GlobalAlarmPrefs(appContext).showNextAlarmOnLockScreen
+                val notifications = NotificationHelper(appContext)
+                if (!showNotification) notifications.cancelNextAlarm()
+                if (!showNotification && targets.all { it.first.isEmpty() }) {
+                    scheduleBoundaryRefresh(appContext, null)
+                    return@withLock
+                }
+
+                val next = try {
+                    loadNextAlarm(db, isReserved)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    Log.e(TAG, "Failed to load next alarm; retrying later", error)
+                    scheduleBoundaryRefresh(appContext, System.currentTimeMillis() + RETRY_DELAY_MS)
+                    return@withLock
+                }
+                for ((ids, build) in targets) {
+                    for (id in ids) {
+                        // 1つの失敗で残りのウィジェットや次回更新の予約を止めない。
+                        runCatching { manager?.updateAppWidget(id, build(next)) }
+                            .onFailure { Log.e(TAG, "Failed to update widget $id", it) }
+                    }
+                }
+                if (showNotification) {
+                    if (next == null) {
+                        notifications.cancelNextAlarm()
+                    } else {
+                        notifications.showNextAlarm(next.clock, detailLabel(next), next.time)
+                    }
+                }
+                scheduleBoundaryRefresh(
+                    appContext,
+                    next?.let { nextWidgetRefreshAt(it.time, System.currentTimeMillis()) },
+                )
             }
         }
 
@@ -128,13 +210,16 @@ class NextAlarmWidgetProvider : AppWidgetProvider() {
         private fun detailLabel(next: WidgetAlarm): String =
             "${dayLabel(next.time)} ・ ${next.displayName}"
 
-        private suspend fun loadNextAlarm(context: Context): WidgetAlarm? {
-            val db = AppDatabase.get(context)
+        private suspend fun loadNextAlarm(
+            db: AppDatabase,
+            isReserved: (ScheduledOccurrence) -> Boolean,
+        ): WidgetAlarm? {
             val candidate = selectNextWidgetAlarm(
                 alarms = db.alarmDao().getAll(),
                 groups = db.groupDao().getAll(),
                 occurrences = db.occurrenceDao().getAllScheduled(),
                 now = System.currentTimeMillis(),
+                isReserved = isReserved,
             ) ?: return null
 
             return WidgetAlarm(
@@ -184,13 +269,12 @@ class NextAlarmWidgetProvider : AppWidgetProvider() {
         }
 
         @SuppressLint("ScheduleExactAlarm", "MissingPermission") // USE_EXACT_ALARM is declared for this clock app.
-        private fun scheduleBoundaryRefresh(context: Context, triggerAtMillis: Long?) {
+        private fun scheduleBoundaryRefresh(context: Context, refreshAt: Long?) {
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
             val pendingIntent = boundaryRefreshIntent(context)
             alarmManager.cancel(pendingIntent)
-            if (triggerAtMillis == null) return
+            if (refreshAt == null) return
 
-            val refreshAt = nextWidgetRefreshAt(triggerAtMillis, System.currentTimeMillis())
             runCatching {
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()) {
                     alarmManager.setExactAndAllowWhileIdle(
@@ -206,11 +290,6 @@ class NextAlarmWidgetProvider : AppWidgetProvider() {
                     )
                 }
             }
-        }
-
-        private fun cancelBoundaryRefresh(context: Context) {
-            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-            alarmManager.cancel(boundaryRefreshIntent(context))
         }
 
         private fun boundaryRefreshIntent(context: Context): PendingIntent {
@@ -258,6 +337,8 @@ class NextAlarmWidgetProvider : AppWidgetProvider() {
         private const val ACTION_REFRESH_AT_BOUNDARY =
             "com.galaxyalarm.widget.action.REFRESH_AT_ALARM_BOUNDARY"
         private const val BOUNDARY_REFRESH_REQUEST_CODE = 810_001
+        private const val CHANGE_SETTLE_MS = 150L
+        private const val RETRY_DELAY_MS = 60_000L
         private const val TAG = "NextAlarmWidget"
     }
 }
@@ -270,22 +351,10 @@ private data class WidgetAlarm(
 )
 
 /** 1x1 のコンパクト版「次のアラーム」ウィジェット(⏰+時刻のみ)。 */
-class NextAlarmSmallWidgetProvider : AppWidgetProvider() {
-    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        NextAlarmWidgetProvider.refresh(context)
-    }
-}
+class NextAlarmSmallWidgetProvider : NextAlarmProviderBase()
 
 /** Galaxyのロック画面用 1x1（アイコン+時刻）。 */
-class NextAlarmLockTinyWidgetProvider : AppWidgetProvider() {
-    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        NextAlarmWidgetProvider.refresh(context)
-    }
-}
+class NextAlarmLockTinyWidgetProvider : NextAlarmProviderBase()
 
 /** Galaxyのロック画面用 2x1（時刻+日付とグループ名）。 */
-class NextAlarmLockWideWidgetProvider : AppWidgetProvider() {
-    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        NextAlarmWidgetProvider.refresh(context)
-    }
-}
+class NextAlarmLockWideWidgetProvider : NextAlarmProviderBase()
