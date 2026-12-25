@@ -66,7 +66,8 @@ class RomancecarDirectSyncWorker(
             }
             val deleteAcks = RomancecarAlarmImporter.deleteAcks(context)
             RomancecarDirectSyncSettings.recordSuccess(context, successCount,
-                romancecarStatusNote(romancecarPointNote(events, now), deleteAcks))
+                romancecarStatusNote(romancecarPointNote(events, now), deleteAcks,
+                    RomancecarAlarmImporter.manualSkips(context)))
             // Tell the feed which audible alarms are now armed, and what became of each deletion, so a
             // confirmation mail reaches the sender. A failure here never fails the sync; the next run reports again.
             val acks = RomancecarAlarmImporter.pointAcks(context)
@@ -252,13 +253,16 @@ internal fun alarmDeletionsFromFeed(list: JSONArray?, now: Long): List<Romanceca
 }
 
 /** Point lines first, then one line per deletion, for the sync status screen. */
-internal fun romancecarStatusNote(pointNote: String?, deleteAcks: List<String>): String? {
+internal fun romancecarStatusNote(
+    pointNote: String?, deleteAcks: List<String>, manualSkips: List<Long> = emptyList(),
+): String? {
     val deletionLines = deleteAcks.mapNotNull { entry ->
         val parts = entry.split('|')
         val atMs = parts.getOrNull(1)?.toLongOrNull() ?: return@mapNotNull null
         describeDeletion(parts[0], atMs, parts.getOrNull(2) ?: return@mapNotNull null)
     }
-    return (listOfNotNull(pointNote) + deletionLines).joinToString("\n").ifEmpty { null }
+    return (listOfNotNull(pointNote) + manualSkips.map(::describeManualSkip) + deletionLines)
+        .joinToString("\n").ifEmpty { null }
 }
 
 /** Parse and validate the whole feed before any alarms are modified. */

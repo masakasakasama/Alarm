@@ -99,5 +99,11 @@ fun describeDeletion(token: String, atMs: Long, result: String): String {
     return "削除 ${format.format(Date(atMs - 180_000L))} $name → ${DeletionResult.label(result)}"
 }
 
+/** Status line for a ring that was not registered because the user turned it off or deleted it. */
+fun describeManualSkip(ringAtMs: Long): String {
+    val format = SimpleDateFormat("MM/dd HH:mm", Locale.JAPAN).apply { timeZone = TimeZone.getTimeZone("Asia/Tokyo") }
+    return "${format.format(Date(ringAtMs))} は手動OFFのため未登録"
+}
+
 private const val HOUR_MS = 60L * 60_000L
 private const val POINT_HORIZON_MS = 23L * HOUR_MS

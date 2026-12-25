@@ -26,6 +26,7 @@ object RomancecarAlarmImporter {
     private const val MANAGED = "managed_ids"
     private const val POINT_ACKS = "point_acks"
     private const val DELETE_ACKS = "delete_acks"
+    private const val MANUAL_SKIPS = "manual_skips"
     private const val HOTEL_MANAGED = "hotel_managed_ids"
     private const val HOTEL_TRAIN_SHARED = "hotel_train_shared_ids"
     private const val EVENING_MIGRATED = "move_existing_evening_slots_v228"
@@ -192,9 +193,21 @@ object RomancecarAlarmImporter {
         check(prefs.edit().putBoolean(EVENING_MIGRATED, true).commit())
     }
 
+    /** Ring times this sync left unregistered because the user turned them off or deleted them. */
+    fun manualSkips(context: Context): List<Long> =
+        context.getSharedPreferences(PREFS, 0).getStringSet(MANUAL_SKIPS, emptySet()).orEmpty()
+            .mapNotNull { it.toLongOrNull() }.sorted()
+
     private suspend fun reconcile(
         app: Context, repository: AlarmRepository, events: List<Event>, source: String,
         now: Long = System.currentTimeMillis(), deletions: List<Deletion> = emptyList(),
+    ): Boolean = repository.withoutUserChanges {
+        reconcileWhileUserWaits(app, repository, events, source, now, deletions)
+    }
+
+    private suspend fun reconcileWhileUserWaits(
+        app: Context, repository: AlarmRepository, events: List<Event>, source: String,
+        now: Long, deletions: List<Deletion>,
     ): Boolean {
         if (events.size > 240 || events.any { it.station.isBlank() || it.station.length > 100 }) return false
         if (deletions.size > 60) return false
@@ -258,6 +271,7 @@ object RomancecarAlarmImporter {
             Triple(event.hotelDeadline, departure, alarmTime)
         }
         val routesPerSlot = slots.keys.groupingBy { it.third }.eachCount()
+        val skippedByUser = sortedSetOf<Long>()
         for ((routeAndSlot, trips) in slots) {
             val (hotel, departure, slot) = routeAndSlot
             val existing = when {
@@ -265,15 +279,23 @@ object RomancecarAlarmImporter {
                 departure == null -> groups.firstOrNull { it.name == LEGACY_GROUP }
                 else -> findTrainGroup(departure)
             }
-            val groupId = existing?.id ?: repository.addGroup(
-                when {
-                    hotel -> PREVIOUS_GROUP
-                    departure == null -> LEGACY_GROUP
-                    autoCreatesDepartureGroup(departure) ->
-                        "ロマ ${departure.first}:${departure.second.toString().padStart(2, '0')}発"
-                    else -> PREVIOUS_GROUP
-                }
-            ).also { id ->
+            val groupName = existing?.name ?: when {
+                hotel -> PREVIOUS_GROUP
+                departure == null -> LEGACY_GROUP
+                autoCreatesDepartureGroup(departure) ->
+                    "ロマ ${departure.first}:${departure.second.toString().padStart(2, '0')}発"
+                else -> PREVIOUS_GROUP
+            }
+            val ringAt = trips.firstNotNullOfOrNull {
+                RomancecarAutomation.alarmTimestamp(it.atMs, now, it.maxFutureMs)
+            }
+            // Do not bring back a group the user deleted only to skip it.
+            if (existing == null && ringAt != null &&
+                repository.isManuallyOff(emptySet(), groupName, slot.first, slot.second, false, ringAt)) {
+                skippedByUser += ringAt
+                continue
+            }
+            val groupId = existing?.id ?: repository.addGroup(groupName).also { id ->
                 repository.getGroup(id)?.let { groups.add(it) }
                 automationGroupIds.add(id)
             }
@@ -330,6 +352,16 @@ object RomancecarAlarmImporter {
                 }
                 continue
             }
+            if (current?.enabled != true && ringAt != null && repository.isManuallyOff(
+                    setOfNotNull(groupId, current?.groupId), groupName, slot.first, slot.second, false, ringAt)) {
+                // Arm nothing for this ring, and leave any other alarm of the slot that is still on as it is.
+                alarms.filter {
+                    it.enabled && it.groupId == groupId && it.hour == slot.first && it.minute == slot.second &&
+                        RomancecarAlarmSlots.isSilentOneTime(it)
+                }.forEach { activeIds += it.id }
+                skippedByUser += ringAt
+                continue
+            }
             val alarm = current?.copy(
                 groupId = groupId,
                 enabled = true,
@@ -346,9 +378,9 @@ object RomancecarAlarmImporter {
                 if (!repository.activateExistingSilentSlot(existingManual.id)) return false
                 existingManual.id
             } else {
-                val result = repository.saveAlarmChecked(alarm)
+                val result = repository.saveAlarmByAutomation(alarm)
                 if (result.scheduled) result.alarmId else result.duplicateOf?.takeIf {
-                    repository.setAlarmEnabled(it, true)
+                    repository.setAlarmEnabledByAutomation(it, true)
                 } ?: return false
             }
             activeIds += id
@@ -384,6 +416,14 @@ object RomancecarAlarmImporter {
                 }
                 continue
             }
+            val ringAt = trips.firstNotNullOfOrNull {
+                RomancecarAutomation.alarmTimestamp(it.atMs, now, kind.maxFutureMs)
+            } ?: continue
+            if (known == null &&
+                repository.isManuallyOff(emptySet(), kind.groupName, slot.first, slot.second, true, ringAt)) {
+                skippedByUser += ringAt
+                continue
+            }
             val groupId = known?.id ?: repository.addGroup(kind.groupName).also { id ->
                 repository.getGroup(id)?.let { groups.add(it) }
             }
@@ -400,18 +440,23 @@ object RomancecarAlarmImporter {
                     continue
                 }
             }
+            if (current?.enabled != true &&
+                repository.isManuallyOff(setOf(groupId), kind.groupName, slot.first, slot.second, true, ringAt)) {
+                skippedByUser += ringAt
+                continue
+            }
             val id = if (current != null) {
-                if (!repository.setAlarmEnabled(current.id, true)) return false
+                if (!repository.setAlarmEnabledByAutomation(current.id, true)) return false
                 current.id
             } else {
-                val result = repository.saveAlarmChecked(AlarmItem(
+                val result = repository.saveAlarmByAutomation(AlarmItem(
                     groupId = groupId, label = "", hour = slot.first, minute = slot.second,
                     weekdaysMask = 0, enabled = true, soundMode = SoundMode.SOUND, vibrationEnabled = true,
                     vibrationPattern = VibrationPattern.LONG, snoozeEnabled = kind.snooze,
                     maxSnoozeCount = if (kind.snooze) 3 else 0, autoStopMinutes = 5,
                 ))
                 if (result.scheduled) result.alarmId else result.duplicateOf?.takeIf {
-                    repository.setAlarmEnabled(it, true)
+                    repository.setAlarmEnabledByAutomation(it, true)
                 } ?: return false
             }
             soundActive += id
@@ -429,7 +474,7 @@ object RomancecarAlarmImporter {
                 alarm.soundMode != SoundMode.SOUND || !alarm.enabled || id in ringingIds) continue
             val waiting = repository.getAllScheduled().filter { it.alarmId == id }
             if (waiting.any { it.snoozeCount > 0 || it.triggerAtMillis <= now + 90_000L }) continue
-            if (!repository.setAlarmEnabled(id, false)) return false
+            if (!repository.setAlarmEnabledByAutomation(id, false)) return false
         }
         // An arrival can still be upcoming after its departure alert has fired.
         // Keep the known departure route so its old slot can also leave the wrong group.
@@ -450,7 +495,7 @@ object RomancecarAlarmImporter {
                     !repository.moveAlarmToGroup(id, destination)) return false
                 continue
             }
-            if ((alarm.enabled || snoozing && id in hotelManaged) && !repository.setAlarmEnabled(id, false)) return false
+            if ((alarm.enabled || snoozing && id in hotelManaged) && !repository.setAlarmEnabledByAutomation(id, false)) return false
             if (destination != null && destination != alarm.groupId &&
                 !repository.moveAlarmToGroup(id, destination)) return false
         }
@@ -471,7 +516,7 @@ object RomancecarAlarmImporter {
                 val shared = armed.filter { it.id !in manual && (it.id in activeIds || it.id in soundActive) }
                     .mapTo(mutableSetOf()) { it.id }
                 for (alarm in armed.filter { it.id !in manual && it.id !in shared }) {
-                    if (!repository.setAlarmEnabled(alarm.id, false)) return false
+                    if (!repository.setAlarmEnabledByAutomation(alarm.id, false)) return false
                 }
                 val remaining = deletionTargets(deletion, groups, repository.getAlarms(), repository.getAllScheduled())
                     .mapTo(mutableSetOf()) { it.id }
@@ -493,6 +538,7 @@ object RomancecarAlarmImporter {
                 .put(it.kind.token).put(it.kindFallback))
         }
         prefs.edit().putString(source, serialized.toString())
+            .putStringSet(MANUAL_SKIPS, skippedByUser.mapTo(mutableSetOf()) { it.toString() })
             .putString(POINT_ACKS, JSONArray().also { list -> pointAcks.forEach { list.put(it) } }.toString())
             .apply {
                 // Only the direct feed carries deletions; a MacroDroid import must not erase their reports.

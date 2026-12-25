@@ -30,7 +30,7 @@ import kotlinx.coroutines.sync.withLock
  */
 @SuppressLint("ScheduleExactAlarm", "MissingPermission") // Lint only recognizes SCHEDULE_EXACT_ALARM.
 class AlarmScheduler(
-    private val context: Context,
+    internal val context: Context,
     private val groupDao: AlarmGroupDao,
     private val alarmDao: AlarmItemDao,
     private val occurrenceDao: ScheduledOccurrenceDao,
@@ -230,10 +230,10 @@ class AlarmScheduler(
     }
 
     /** グループ単位の予約をキャンセル。 */
-    suspend fun cancelGroup(groupId: Long) {
-        mutex.withLock {
-            occurrenceDao.getScheduledForGroup(groupId).forEach { cancelOccurrenceLocked(it) }
-        }
+    suspend fun cancelGroup(groupId: Long) = mutex.withLock { cancelGroupUnderLock(groupId) }
+
+    internal suspend fun cancelGroupUnderLock(groupId: Long) {
+        occurrenceDao.getScheduledForGroup(groupId).forEach { cancelOccurrenceLocked(it) }
     }
 
     private suspend fun reassertOccurrenceLocked(occ: ScheduledOccurrence): Boolean {

@@ -3,18 +3,22 @@ package com.galaxyalarm
 import androidx.room.Room
 import com.galaxyalarm.automation.RomancecarAlarmImporter
 import com.galaxyalarm.automation.romancecarEventsFromBooking
+import com.galaxyalarm.automation.romancecarStatusNote
 import com.galaxyalarm.data.dao.AlarmItemDao
 import com.galaxyalarm.data.db.AppDatabase
 import com.galaxyalarm.data.entity.AlarmGroup
 import com.galaxyalarm.data.entity.AlarmItem
 import com.galaxyalarm.data.model.OccurrenceStatus
 import com.galaxyalarm.data.repo.AlarmRepository
+import com.galaxyalarm.data.repo.ManualOffStore
 import com.galaxyalarm.reliability.PermissionChecker
 import com.galaxyalarm.scheduler.AlarmScheduler
 import java.util.Calendar
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -120,6 +124,70 @@ class ManualOffSuppressionTest {
         sync(wake, now)
         assertTrue(repo.getAlarms().isEmpty())
         assertTrue(repo.getVisibleGroups().none { it.name == "起床" })
+    }
+
+    @Test fun aSkippedRingIsShownInTheSyncStatus() = runBlocking {
+        val now = now(); val ringAt = now + 15 * hour; val wake = events("wake", ringAt, now)
+        sync(wake, now)
+        assertTrue(RomancecarAlarmImporter.manualSkips(context).isEmpty())
+        assertTrue(repo.setAlarmEnabled(repo.getAlarms().single().id, false))
+        sync(wake, now)
+        assertEquals(listOf(ringAt), RomancecarAlarmImporter.manualSkips(context))
+        assertTrue(romancecarStatusNote(null, emptyList(), listOf(ringAt))!!.endsWith("手動OFFのため未登録"))
+    }
+
+    @Test fun anOffDuringASyncIsAppliedAfterItAndSticks() = runBlocking {
+        val now = now(); val wake = events("wake", now + 15 * hour, now)
+        sync(wake, now)
+        val id = repo.getAlarms().single().id
+        lateinit var off: Deferred<Boolean>
+        repo.withoutUserChanges { // stands for a sync that is still running
+            off = CoroutineScope(Dispatchers.Default).async { repo.setAlarmEnabled(id, false) }
+            assertNull(withTimeoutOrNull(500L) { off.await() })
+            assertTrue(db.alarmDao().getById(id)!!.enabled)
+        }
+        assertTrue(off.await())
+        sync(wake, now)
+        assertOff(id)
+    }
+
+    @Test fun aSuppressedSlotLeavesItsOtherAlarmsAlone() = runBlocking {
+        val now = now(); val deadline = events("deadline", now + 2 * hour, now)
+        sync(deadline, now)
+        val imported = repo.getAlarms().single()
+        val own = repo.saveAlarmChecked(imported.copy(id = 0L, label = "手動"))
+        assertTrue(own.scheduled)
+        assertTrue(repo.setAlarmEnabled(own.alarmId, false))
+        sync(deadline, now)
+        assertOff(own.alarmId)
+        assertArmed(imported.id)
+    }
+
+    // ---- what is recorded ----
+
+    @Test fun theSyncsOwnOffIsNotRecorded() = runBlocking {
+        val now = now(); val wake = events("wake", now + 15 * hour, now)
+        sync(wake, now)
+        sync(emptyList(), now)
+        assertTrue(ManualOffStore(context).entries().isEmpty())
+    }
+
+    @Test fun repeatingAlarmsAndAlreadyOffAlarmsAreNotRecorded() = runBlocking {
+        val group = db.groupDao().insert(AlarmGroup(name = "平日"))
+        val id = repo.saveAlarmChecked(AlarmItem(groupId = group, hour = 6, minute = 30, weekdaysMask = 31)).alarmId
+        assertTrue(repo.setAlarmEnabled(id, false))
+        repo.deleteAlarm(db.alarmDao().getById(id)!!)
+        val off = db.alarmDao().insert(AlarmItem(groupId = group, hour = 7, minute = 0, enabled = false))
+        assertTrue(repo.setAlarmEnabled(off, false))
+        repo.deleteAlarm(db.alarmDao().getById(off)!!)
+        assertTrue(ManualOffStore(context).entries().isEmpty())
+    }
+
+    @Test fun recordsAreDiscardedOnceTheirRingTimeHasPassed() = runBlocking {
+        val now = now(); val store = ManualOffStore(context)
+        store.add(ManualOffStore.Entry(1L, "起床", 8, 30, true, now + hour))
+        assertEquals(1, store.entries(now).size)
+        assertTrue(store.entries(now + 2 * hour).isEmpty())
     }
 
     // ---- must not suppress too much ----

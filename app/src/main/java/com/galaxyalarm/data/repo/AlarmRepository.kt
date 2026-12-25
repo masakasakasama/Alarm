@@ -16,8 +16,11 @@ import com.galaxyalarm.data.model.isSilentGroup
 import com.galaxyalarm.data.model.SoundMode
 import com.galaxyalarm.data.model.VibrationPattern
 import com.galaxyalarm.data.model.AlarmDefinitionKey
+import com.galaxyalarm.data.model.Weekdays
 import com.galaxyalarm.data.model.validateForSave
+import com.galaxyalarm.ring.ActiveAlarms
 import com.galaxyalarm.scheduler.AlarmScheduler
+import com.galaxyalarm.scheduler.NextTriggerCalculator
 import androidx.room.withTransaction
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -39,8 +42,22 @@ class AlarmRepository(
     private val occurrenceDao: ScheduledOccurrenceDao,
     private val logDao: AlarmEventLogDao,
     private val scheduler: AlarmScheduler,
+    private val manualOff: ManualOffStore = ManualOffStore(scheduler.context),
 ) {
     private val saveMutex = Mutex()
+
+    /** 利用者の操作と自動同期を直列化する。両方取る場合は必ず saveMutex より先。 */
+    private val userMutex = Mutex()
+
+    /**
+     * 自動同期はこの中で動かす。手動OFFの確認から予約までの間に、利用者の操作が割り込まない。
+     * 中では利用者向けの操作(setAlarmEnabled 等)を呼ばず、ByAutomation 版を使うこと。
+     */
+    suspend fun <T> withoutUserChanges(block: suspend () -> T): T = userMutex.withLock { block() }
+
+    fun isManuallyOff(
+        groupIds: Set<Long>, groupName: String, hour: Int, minute: Int, sound: Boolean, ringAtMs: Long,
+    ): Boolean = manualOff.contains(groupIds, groupName, hour, minute, sound, ringAtMs)
     fun observeGroups(): Flow<List<AlarmGroup>> = groupDao.observeAll()
     fun observeAlarms(): Flow<List<AlarmItem>> = alarmDao.observeAll()
     fun observeScheduled(): Flow<List<ScheduledOccurrence>> = occurrenceDao.observeScheduled()
@@ -106,25 +123,34 @@ class AlarmRepository(
 
     suspend fun deleteGroup(group: AlarmGroup) {
         if (isDefaultGroupName(group.name)) return
-        scheduler.cancelGroup(group.id)
-        groupDao.delete(group)
+        userMutex.withLock {
+            alarmDao.getByGroup(group.id).forEach { rememberManualOff(it) }
+            scheduler.withSchedulingLock {
+                scheduler.cancelGroupUnderLock(group.id)
+                groupDao.delete(group)
+            }
+        }
     }
 
     /**
      * グループONは各アラームのOS予約成功を確認してからDBをONにする。
      * 予約失敗したアラームはOFFのまま残し、画面だけONになる状態を作らない。
      */
-    suspend fun setGroupEnabled(groupId: Long, enabled: Boolean): Boolean = saveMutex.withLock {
+    suspend fun setGroupEnabled(groupId: Long, enabled: Boolean): Boolean = userMutex.withLock { saveMutex.withLock {
         val group = groupDao.getById(groupId)
         if (group != null && isDefaultGroupName(group.name)) return true
 
         val now = System.currentTimeMillis()
         if (!enabled) {
-            scheduler.cancelGroup(groupId)
-            alarmDao.setEnabledForGroup(groupId, false, now)
-            groupDao.setEnabled(groupId, false, now)
+            alarmDao.getByGroup(groupId).forEach { rememberManualOff(it) }
+            scheduler.withSchedulingLock {
+                scheduler.cancelGroupUnderLock(groupId)
+                alarmDao.setEnabledForGroup(groupId, false, now)
+                groupDao.setEnabled(groupId, false, now)
+            }
             return true
         }
+        manualOff.removeIf { it.groupId == groupId || it.groupName == group?.name }
 
         groupDao.setEnabled(groupId, true, now)
         var allScheduled = true
@@ -140,7 +166,7 @@ class AlarmRepository(
             }
         }
         return allScheduled
-    }
+    } }
 
     suspend fun ensureDefaultGroup(): Long {
         val groups = groupDao.getAll()
@@ -246,7 +272,14 @@ class AlarmRepository(
      * ONで保存する場合は、OS予約成功を確認してから enabled=true を永続化する。
      * 既存アラームの予約失敗時は元データと元予約を保持する。新規作成の失敗時は仮行を削除する。
      */
-    suspend fun saveAlarmChecked(item: AlarmItem): AlarmSaveResult = saveMutex.withLock {
+    suspend fun saveAlarmChecked(item: AlarmItem): AlarmSaveResult = userMutex.withLock {
+        val result = saveAlarmByAutomation(item)
+        if (item.enabled && result.scheduled) forgetManualOff(item)
+        result
+    }
+
+    /** 自動同期用の保存。手動OFFの記録を消さない。 */
+    suspend fun saveAlarmByAutomation(item: AlarmItem): AlarmSaveResult = saveMutex.withLock {
         val normalized = item.withSafeSoundMode().copy(
             ringtoneUri = item.ringtoneUri?.takeIf(String::isNotBlank)
         )
@@ -478,14 +511,51 @@ class AlarmRepository(
         managedIds
     }
 
-    suspend fun deleteAlarm(item: AlarmItem) {
-        scheduler.cancelAlarm(item.id)
-        alarmDao.delete(item)
+    suspend fun deleteAlarm(item: AlarmItem) = userMutex.withLock {
+        alarmDao.getById(item.id)?.let { rememberManualOff(it) }
+        scheduler.withSchedulingLock {
+            scheduler.cancelAlarmUnderLock(item.id)
+            alarmDao.delete(item)
+        }
     }
 
     /** ONは予約成功後、OFFは予約取消成功後にDBへ反映する。 */
-    suspend fun setAlarmEnabled(alarmId: Long, enabled: Boolean): Boolean = saveMutex.withLock {
+    suspend fun setAlarmEnabled(alarmId: Long, enabled: Boolean): Boolean = userMutex.withLock {
+        saveMutex.withLock {
+            alarmDao.getById(alarmId)?.let { if (enabled) forgetManualOff(it) else rememberManualOff(it) }
+            setAlarmEnabledLocked(alarmId, enabled)
+        }
+    }
+
+    /** 自動同期用のON/OFF。同期自身の解除は手動OFFとして記録しない。 */
+    suspend fun setAlarmEnabledByAutomation(alarmId: Long, enabled: Boolean): Boolean = saveMutex.withLock {
         setAlarmEnabledLocked(alarmId, enabled)
+    }
+
+    /** これから鳴る予定のあるONの単発アラームだけ、その回を「手動で取り消した」と記録する。 */
+    private suspend fun rememberManualOff(alarm: AlarmItem) {
+        if (!alarm.enabled || Weekdays.isRepeating(alarm.weekdaysMask)) return
+        if (ActiveAlarms.stack.value.any { it.alarmId == alarm.id }) return
+        val now = System.currentTimeMillis()
+        val pending = occurrenceDao.getScheduledForAlarm(alarm.id)
+        // スヌーズだけが残っている場合、その回はもう鳴った後なので、翌日分を止めない。
+        val ringAt = pending.filter { it.snoozeCount == 0 && it.triggerAtMillis > now }
+            .minOfOrNull { it.triggerAtMillis }
+            ?: if (pending.any { it.snoozeCount > 0 }) return
+            else NextTriggerCalculator.nextTrigger(alarm.hour, alarm.minute, alarm.weekdaysMask)
+        val group = groupDao.getById(alarm.groupId) ?: return
+        manualOff.add(ManualOffStore.Entry(
+            group.id, group.name, alarm.hour, alarm.minute, alarm.soundMode == SoundMode.SOUND, ringAt,
+        ))
+    }
+
+    private suspend fun forgetManualOff(alarm: AlarmItem) {
+        val name = groupDao.getById(alarm.groupId)?.name
+        val sound = alarm.withSafeSoundMode().soundMode == SoundMode.SOUND
+        manualOff.removeIf {
+            (it.groupId == alarm.groupId || it.groupName == name) &&
+                it.hour == alarm.hour && it.minute == alarm.minute && it.sound == sound
+        }
     }
 
     /** Reuse a user's silent slot even if a previously imported duplicate exists. */
@@ -568,8 +638,11 @@ class AlarmRepository(
         val now = System.currentTimeMillis()
 
         if (!enabled) {
-            scheduler.cancelAlarm(alarmId)
-            alarmDao.setEnabled(alarmId, false, now)
+            // OS予約の取消とDBのOFFの間に再予約が走ると、OFFなのに予約が残る。
+            scheduler.withSchedulingLock {
+                scheduler.cancelAlarmUnderLock(alarmId)
+                alarmDao.setEnabled(alarmId, false, now)
+            }
             return true
         }
 
