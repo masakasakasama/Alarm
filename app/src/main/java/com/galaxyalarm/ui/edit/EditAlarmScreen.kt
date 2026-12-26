@@ -403,8 +403,8 @@ internal fun SoundModeSelector(
     onSilent: () -> Unit,
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(selected = !silent, onClick = onSound, enabled = !silent, label = { Text("音あり") })
-        FilterChip(selected = silent, onClick = onSilent, enabled = silent, label = { Text("音なし") })
+        SoundChip("音あり", !silent, Ok, Modifier.weight(1f), onClick = onSound)
+        SoundChip("音なし", silent, PmColor, Modifier.weight(1f), onClick = onSilent)
     }
 }
 
