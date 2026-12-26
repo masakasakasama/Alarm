@@ -273,11 +273,11 @@ class AlarmRepository(
      * 既存アラームの予約失敗時は元データと元予約を保持する。新規作成の失敗時は仮行を削除する。
      */
     suspend fun saveAlarmChecked(item: AlarmItem): AlarmSaveResult = userMutex.withLock {
-        // 同期が登録したアラームの音あり/音なしを切り替えたら、以後は利用者のものとして扱う。
-        // 同期にOFFにさせず、その回を切り替え前の鳴り方で登録し直させない。
+        // 同期が登録したアラームの時刻や音あり/音なしを変えたら、以後は利用者のものとして扱う。
+        // 同期にOFFにさせず、その回を変更前の時刻・鳴り方で登録し直させない。
         val before = if (item.id > 0L) alarmDao.getById(item.id) else null
         val takenOver = before?.takeIf {
-            it.isAudible() != item.isAudible() &&
+            (it.hour != item.hour || it.minute != item.minute || it.isAudible() != item.isAudible()) &&
                 it.id in RomancecarAlarmImporter.managedAlarmIds(scheduler.context)
         }
         val replacedRing = takenOver?.let { manualOffEntry(it) }
