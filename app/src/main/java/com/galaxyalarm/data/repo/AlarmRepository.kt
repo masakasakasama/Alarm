@@ -273,10 +273,24 @@ class AlarmRepository(
      * 既存アラームの予約失敗時は元データと元予約を保持する。新規作成の失敗時は仮行を削除する。
      */
     suspend fun saveAlarmChecked(item: AlarmItem): AlarmSaveResult = userMutex.withLock {
+        // 同期が登録したアラームの音あり/音なしを切り替えたら、以後は利用者のものとして扱う。
+        // 同期にOFFにさせず、その回を切り替え前の鳴り方で登録し直させない。
+        val before = if (item.id > 0L) alarmDao.getById(item.id) else null
+        val takenOver = before?.takeIf {
+            it.isAudible() != item.isAudible() &&
+                it.id in RomancecarAlarmImporter.managedAlarmIds(scheduler.context)
+        }
+        val replacedRing = takenOver?.let { manualOffEntry(it) }
         val result = saveAlarmByAutomation(item)
         if (item.enabled && result.scheduled) forgetManualOff(item)
+        if (takenOver != null && result.scheduled) {
+            replacedRing?.let(manualOff::add)
+            RomancecarAlarmImporter.releaseOwnership(scheduler.context, takenOver.id)
+        }
         result
     }
+
+    private fun AlarmItem.isAudible() = withSafeSoundMode().soundMode == SoundMode.SOUND
 
     /** 自動同期用の保存。手動OFFの記録を消さない。 */
     suspend fun saveAlarmByAutomation(item: AlarmItem): AlarmSaveResult = saveMutex.withLock {
@@ -534,19 +548,23 @@ class AlarmRepository(
 
     /** これから鳴る予定のあるONの単発アラームだけ、その回を「手動で取り消した」と記録する。 */
     private suspend fun rememberManualOff(alarm: AlarmItem) {
-        if (!alarm.enabled || Weekdays.isRepeating(alarm.weekdaysMask)) return
-        if (ActiveAlarms.stack.value.any { it.alarmId == alarm.id }) return
+        manualOffEntry(alarm)?.let(manualOff::add)
+    }
+
+    private suspend fun manualOffEntry(alarm: AlarmItem): ManualOffStore.Entry? {
+        if (!alarm.enabled || Weekdays.isRepeating(alarm.weekdaysMask)) return null
+        if (ActiveAlarms.stack.value.any { it.alarmId == alarm.id }) return null
         val now = System.currentTimeMillis()
         val pending = occurrenceDao.getScheduledForAlarm(alarm.id)
         // スヌーズだけが残っている場合、その回はもう鳴った後なので、翌日分を止めない。
         val ringAt = pending.filter { it.snoozeCount == 0 && it.triggerAtMillis > now }
             .minOfOrNull { it.triggerAtMillis }
-            ?: if (pending.any { it.snoozeCount > 0 }) return
+            ?: if (pending.any { it.snoozeCount > 0 }) return null
             else NextTriggerCalculator.nextTrigger(alarm.hour, alarm.minute, alarm.weekdaysMask)
-        val group = groupDao.getById(alarm.groupId) ?: return
-        manualOff.add(ManualOffStore.Entry(
+        val group = groupDao.getById(alarm.groupId) ?: return null
+        return ManualOffStore.Entry(
             group.id, group.name, alarm.hour, alarm.minute, alarm.soundMode == SoundMode.SOUND, ringAt,
-        ))
+        )
     }
 
     private suspend fun forgetManualOff(alarm: AlarmItem) {

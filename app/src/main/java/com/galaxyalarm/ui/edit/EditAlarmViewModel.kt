@@ -11,6 +11,7 @@ import com.galaxyalarm.data.entity.AlarmGroup
 import com.galaxyalarm.data.entity.AlarmItem
 import com.galaxyalarm.data.model.SoundMode
 import com.galaxyalarm.data.model.isSilentGroup
+import com.galaxyalarm.data.repo.AlarmRepository
 import com.galaxyalarm.data.repo.AlarmSaveResult
 import com.galaxyalarm.widget.NextAlarmWidgetProvider
 import java.util.Calendar
@@ -24,6 +25,9 @@ class EditAlarmViewModel(app: Application) : AndroidViewModel(app) {
 
     val draft = MutableStateFlow<AlarmItem?>(null)
     val groups = MutableStateFlow<List<AlarmGroup>>(emptyList())
+
+    /** 音なしに切り替える前に入っていた、音ありのグループ。 */
+    private var lastSoundGroupId: Long? = null
 
     fun load(alarmId: Long, presetGroupId: Long = 0L, duplicate: Boolean = false) = viewModelScope.launch {
         val ungroupedId = repo.ensureDefaultGroup()
@@ -45,10 +49,25 @@ class EditAlarmViewModel(app: Application) : AndroidViewModel(app) {
                 minute = now.get(Calendar.MINUTE)
             ).soundForGroup(allGroups)
         }
+        lastSoundGroupId = null
+        rememberSoundGroup()
     }
 
     fun update(transform: (AlarmItem) -> AlarmItem) {
         draft.value = draft.value?.let(transform)?.soundForGroup(groups.value)
+        rememberSoundGroup()
+    }
+
+    /** 音ありに戻す。直前の音ありグループが分からなければ false(画面で選んでもらう)。 */
+    fun restoreSoundGroup(): Boolean {
+        val id = groups.value.soundGroupToRestore(lastSoundGroupId) ?: return false
+        update { it.copy(groupId = id, vibrationEnabled = true) }
+        return true
+    }
+
+    private fun rememberSoundGroup() {
+        val groupId = draft.value?.groupId ?: return
+        groups.value.firstOrNull { it.id == groupId && !isSilentGroup(it.name) }?.let { lastSoundGroupId = it.id }
     }
 
     suspend fun moveDraftToSilentGroup() {
@@ -132,3 +151,11 @@ internal fun AlarmItem.soundForGroup(groups: List<AlarmGroup>): AlarmItem {
         copy(soundMode = SoundMode.SOUND)
     }
 }
+
+/** 音ありに戻すときの行き先。直前の音ありグループが今も使える場合だけ返す。 */
+internal fun List<AlarmGroup>.soundGroupToRestore(previousId: Long?): Long? =
+    firstOrNull { it.id == previousId && !isSilentGroup(it.name) }?.id
+
+/** 音ありを選んだときに提示するグループ。音無しと、ホームに出ない未グループは除く。 */
+internal fun List<AlarmGroup>.soundGroupChoices(): List<AlarmGroup> =
+    filterNot { isSilentGroup(it.name) || AlarmRepository.isDefaultGroupName(it.name) }

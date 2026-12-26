@@ -53,6 +53,20 @@ object RomancecarAlarmImporter {
     fun managedAlarmIds(context: Context): Set<Long> = context.getSharedPreferences(PREFS, 0)
         .getStringSet(MANAGED, emptySet()).orEmpty().mapNotNull { it.toLongOrNull() }.toSet()
 
+    /**
+     * The user repurposed this alarm: from now on the sync neither moves it nor switches it off.
+     * Call only while holding the repository's user lock, so a running sync cannot write it back.
+     */
+    fun releaseOwnership(context: Context, alarmId: Long) {
+        val prefs = context.getSharedPreferences(PREFS, 0)
+        val editor = prefs.edit()
+        for (key in listOf(MANAGED, HOTEL_MANAGED, HOTEL_TRAIN_SHARED)) {
+            val ids = prefs.getStringSet(key, emptySet()).orEmpty()
+            if (alarmId.toString() in ids) editor.putStringSet(key, ids - alarmId.toString())
+        }
+        editor.commit()
+    }
+
     data class Event(
         val atMs: Long,
         val station: String,

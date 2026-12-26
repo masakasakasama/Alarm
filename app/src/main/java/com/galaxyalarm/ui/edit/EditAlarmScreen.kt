@@ -86,11 +86,11 @@ fun EditAlarmScreen(
     val isAm = alarm.hour < 12
     val selectedGroupName = groups.firstOrNull { it.id == alarm.groupId }?.name
     val silentGroup = isSilentGroup(selectedGroupName)
-    val canChooseSilentGroup = alarmId == 0L && groupId == 0L && !duplicate
     val scope = rememberCoroutineScope()
     var showSilentGroupDialog by rememberSaveable { mutableStateOf(false) }
     var selectingSilentGroup by remember { mutableStateOf(false) }
     var silentGroupError by remember { mutableStateOf(false) }
+    var showSoundGroupDialog by rememberSaveable { mutableStateOf(false) }
 
     var optionsExpanded by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember(alarm.id) { mutableStateOf(false) }
@@ -134,8 +134,13 @@ fun EditAlarmScreen(
             Column {
                 SoundModeSelector(
                     silent = silentGroup,
-                    canChooseSilent = canChooseSilentGroup,
-                    onSound = { vm.update { it.copy(soundMode = SoundMode.SOUND, vibrationEnabled = true) } },
+                    onSound = {
+                        if (!silentGroup) {
+                            vm.update { it.copy(soundMode = SoundMode.SOUND, vibrationEnabled = true) }
+                        } else if (!vm.restoreSoundGroup()) {
+                            showSoundGroupDialog = true
+                        }
+                    },
                     onSilent = {
                         if (!silentGroup) {
                             silentGroupError = false
@@ -143,7 +148,7 @@ fun EditAlarmScreen(
                         }
                     },
                 )
-                if (canChooseSilentGroup && silentGroup && selectedGroupName != null) {
+                if (silentGroup && selectedGroupName != null) {
                     Text(
                         "グループ：$selectedGroupName",
                         style = MaterialTheme.typography.labelMedium,
@@ -299,6 +304,30 @@ fun EditAlarmScreen(
         Spacer(Modifier.height(24.dp))
     }
 
+    if (showSoundGroupDialog) {
+        val choices = groups.soundGroupChoices()
+        AlertDialog(
+            onDismissRequest = { showSoundGroupDialog = false },
+            title = { Text("音ありにするグループ") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (choices.isEmpty()) Text("音ありのグループがありません。先にグループを作ってください。")
+                    choices.forEach { group ->
+                        TextButton(
+                            onClick = {
+                                vm.update { it.copy(groupId = group.id, vibrationEnabled = true) }
+                                showSoundGroupDialog = false
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text(group.name) }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { showSoundGroupDialog = false }) { Text("キャンセル") } },
+        )
+    }
+
     if (showSilentGroupDialog) {
         AlertDialog(
             onDismissRequest = { if (!selectingSilentGroup) showSilentGroupDialog = false },
@@ -372,20 +401,18 @@ internal fun SoundModeSelector(
     silent: Boolean,
     onSound: () -> Unit,
     onSilent: () -> Unit,
-    canChooseSilent: Boolean = false,
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        SoundChip("音あり", !silent, Ok, Modifier.weight(1f), enabled = !silent, onClick = onSound)
-        SoundChip("音なし", silent, PmColor, Modifier.weight(1f), enabled = silent || canChooseSilent, onClick = onSilent)
+        SoundChip("音あり", !silent, Ok, Modifier.weight(1f), onClick = onSound)
+        SoundChip("音なし", silent, PmColor, Modifier.weight(1f), onClick = onSilent)
     }
 }
 
 @Composable
-private fun SoundChip(label: String, selected: Boolean, accentColor: Color, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+private fun SoundChip(label: String, selected: Boolean, accentColor: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
     FilterChip(
         selected = selected,
         onClick = onClick,
-        enabled = enabled,
         label = { Text(label, Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center) },
         modifier = modifier,
         shape = RoundedCornerShape(14.dp),
