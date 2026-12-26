@@ -132,17 +132,17 @@ fun EditAlarmScreen(
         // ── 音モード ──
         SectionCard(Modifier.fillMaxWidth()) {
             Column {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SoundChip("音あり", !silentGroup, Ok, Modifier.weight(1f), enabled = !silentGroup) {
-                        vm.update { it.copy(soundMode = SoundMode.SOUND, vibrationEnabled = true) }
-                    }
-                    SoundChip("音なし", silentGroup, PmColor, Modifier.weight(1f), enabled = silentGroup || canChooseSilentGroup) {
+                SoundModeSelector(
+                    silent = silentGroup,
+                    canChooseSilent = canChooseSilentGroup,
+                    onSound = { vm.update { it.copy(soundMode = SoundMode.SOUND, vibrationEnabled = true) } },
+                    onSilent = {
                         if (!silentGroup) {
                             silentGroupError = false
                             showSilentGroupDialog = true
                         }
-                    }
-                }
+                    },
+                )
                 if (canChooseSilentGroup && silentGroup && selectedGroupName != null) {
                     Text(
                         "グループ：$selectedGroupName",
@@ -364,6 +364,19 @@ fun EditAlarmScreen(
                 TextButton(onClick = { duplicateAlarmId = null }) { Text("編集に戻る") }
             },
         )
+    }
+}
+
+@Composable
+internal fun SoundModeSelector(
+    silent: Boolean,
+    onSound: () -> Unit,
+    onSilent: () -> Unit,
+    canChooseSilent: Boolean = false,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SoundChip("音あり", !silent, Ok, Modifier.weight(1f), enabled = !silent, onClick = onSound)
+        SoundChip("音なし", silent, PmColor, Modifier.weight(1f), enabled = silent || canChooseSilent, onClick = onSilent)
     }
 }
 
