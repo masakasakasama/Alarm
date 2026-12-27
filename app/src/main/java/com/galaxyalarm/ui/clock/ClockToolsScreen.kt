@@ -46,7 +46,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.galaxyalarm.R
-import com.galaxyalarm.timer.StopwatchController
 import com.galaxyalarm.timer.TimerController
 import com.galaxyalarm.timer.TimerEntry
 import com.galaxyalarm.timer.TimerHistoryEntry
@@ -57,7 +56,6 @@ import com.galaxyalarm.ui.components.SectionCard
 import com.galaxyalarm.ui.components.StatusPill
 import com.galaxyalarm.ui.components.WheelPicker
 import com.galaxyalarm.ui.components.pickerBand
-import com.galaxyalarm.ui.theme.Accent
 import com.galaxyalarm.ui.theme.AccentDim
 import com.galaxyalarm.ui.theme.Chronograph
 import com.galaxyalarm.ui.theme.Danger
@@ -67,9 +65,7 @@ import com.galaxyalarm.ui.theme.Next
 import com.galaxyalarm.ui.theme.Ok
 import com.galaxyalarm.ui.theme.OnSurfaceDim
 import com.galaxyalarm.ui.theme.Surface1
-import java.text.SimpleDateFormat
 import java.util.Locale
-import java.util.TimeZone
 import kotlinx.coroutines.delay
 
 /** タイマー専用タブ。 */
@@ -109,21 +105,6 @@ fun TimerScreen() {
     }
 }
 
-/** ストップウォッチ専用タブ。 */
-@Composable
-fun StopwatchScreen() {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(vertical = 16.dp)
-    ) {
-        item {
-            Text("ストップウォッチ", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-        }
-        item { StopwatchBlock() }
-    }
-}
-
 @Composable
 internal fun UpcomingAlarmTile(row: AlarmRow, onEditAlarm: (Long) -> Unit) {
     val alarm = row.alarm
@@ -142,97 +123,6 @@ internal fun UpcomingAlarmTile(row: AlarmRow, onEditAlarm: (Long) -> Unit) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-        }
-    }
-}
-
-/** 世界時計カード。 */
-@Composable
-fun WorldClockCard() {
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            now = System.currentTimeMillis()
-            delay(1000)
-        }
-    }
-    WorldClockBlock(now)
-}
-
-@Composable
-private fun WorldClockBlock(now: Long) {
-    val zones = remember {
-        listOf(
-            "東京" to "Asia/Tokyo",
-            "ニューヨーク" to "America/New_York",
-            "ロンドン" to "Europe/London",
-            "ロサンゼルス" to "America/Los_Angeles"
-        )
-    }
-    SectionCard(Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("世界時計", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            zones.forEach { (city, zoneId) ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(city, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(formatTimeInZone(now, zoneId), fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun StopwatchBlock() {
-    // 状態はシングルトンに保持(タブ移動で消えない)。
-    val running by StopwatchController.running.collectAsStateWithLifecycle()
-    val laps by StopwatchController.laps.collectAsStateWithLifecycle()
-    var display by remember { mutableLongStateOf(StopwatchController.elapsed()) }
-
-    LaunchedEffect(running) {
-        do {
-            display = StopwatchController.elapsed()
-            delay(50)
-        } while (running)
-        display = StopwatchController.elapsed()
-    }
-
-    Column(Modifier.fillMaxWidth()) {
-        Chronograph(progress = (display % 60_000L) / 60_000f, accent = if (running) Ok else Accent) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Instrument(R.drawable.lumen_stopwatch, Modifier.size(42.dp), active = running)
-                Text(
-                    formatDuration(display), style = MaterialTheme.typography.displayLarge,
-                    fontSize = if (display >= 3_600_000L) 34.sp else 46.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                )
-                StatusPill(if (running) "計測中" else "停止", if (running) PillLevel.OK else PillLevel.OFF)
-            }
-        }
-        Spacer(Modifier.height(20.dp))
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OutlinedButton(
-                onClick = { StopwatchController.lapOrReset() },
-                modifier = Modifier.weight(1f).heightIn(min = 54.dp),
-                colors = ButtonDefaults.outlinedButtonColors(containerColor = Surface1),
-                border = null,
-            ) { Text(if (running) "ラップ" else "リセット") }
-            InstrumentButton(
-                if (running) "停止" else "開始",
-                onClick = { StopwatchController.startStop() },
-                modifier = Modifier.weight(1f),
-            )
-        }
-        laps.take(5).forEachIndexed { index, lap ->
-            Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("ラップ ${laps.size - index}", color = OnSurfaceDim)
-                Text(formatDuration(lap), fontWeight = FontWeight.Bold)
-            }
         }
     }
 }
@@ -422,24 +312,6 @@ private fun RowScope.TimerWheel(label: String, count: Int, value: Int, onChange:
         )
         Text(label, color = OnSurfaceDim, style = MaterialTheme.typography.labelMedium,
             modifier = Modifier.padding(end = 6.dp))
-    }
-}
-
-private fun formatTimeInZone(millis: Long, zoneId: String): String =
-    SimpleDateFormat("h:mm a", Locale.JAPAN).apply {
-        timeZone = TimeZone.getTimeZone(zoneId)
-    }.format(millis)
-
-private fun formatDuration(ms: Long): String {
-    val total = ms / 10
-    val centis = total % 100
-    val seconds = (total / 100) % 60
-    val minutes = (total / 6000) % 60
-    val hours = total / 360000
-    return if (hours > 0) {
-        String.format(Locale.JAPAN, "%d:%02d:%02d.%02d", hours, minutes, seconds, centis)
-    } else {
-        String.format(Locale.JAPAN, "%02d:%02d.%02d", minutes, seconds, centis)
     }
 }
 
