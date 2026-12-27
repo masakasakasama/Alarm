@@ -82,7 +82,7 @@ Updated at: 2026-10-13
 - 未対応: 音を変えずにグループだけ・曜日だけを変えた同期アラームは従来どおり。
 - 画面テスト(`SoundModeSelectorTest`)はSDK 34で動かす。他のテストと共有するSDK 28の環境ではComposeがidleにならない。
 
-## 2026-12-27: 挙動を変えないリファクタリング（未リリース・作業ブランチのみ）
+## 2026-12-27: 挙動を変えないリファクタリング（v2.2.55 / versionCode 110）
 - 同期: 約340行の1関数を分割。入口=`RomancecarAlarmImporter`、保存=`RomancecarSyncStore`、規則=`RomancecarSlotRules`、状態=`RomancecarSyncState`、工程=`Romancecar{SilentSlot,SoundPoint}Sync`と`RomancecarWithdrawal`。処理順と保存のタイミングは変更なし。
 - 同期Workerは通信(`RomancecarFeedClient`)・解析(`RomancecarFeed`)・設定(`RomancecarDirectSyncSettings`)に分割。
 - リポジトリ: `AlarmBackupJson`、`ImagePresets`、`ImportedSlotMaintenance`、`AlarmItemRules`を分離。ロックは`AlarmRepository`が持つ。
