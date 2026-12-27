@@ -196,12 +196,6 @@ class RomancecarDirectSyncWorker(
                 .setInitialDelay(30, TimeUnit.SECONDS).setConstraints(network).build()
             WorkManager.getInstance(context).enqueueUniqueWork(FOLLOW_UP, ExistingWorkPolicy.KEEP, request)
         }
-
-        fun disable(context: Context) {
-            WorkManager.getInstance(context).cancelUniqueWork(PERIODIC)
-            WorkManager.getInstance(context).cancelUniqueWork(ONCE)
-            WorkManager.getInstance(context).cancelUniqueWork(FOLLOW_UP)
-        }
     }
 }
 

@@ -27,9 +27,6 @@ internal fun rememberCurrentTimeState(): State<Long> {
     return ticks.collectAsStateWithLifecycle(initialValue = System.currentTimeMillis())
 }
 
-@Composable
-internal fun rememberCurrentTimeMillis(): Long = rememberCurrentTimeState().value
-
 private val HomeClockDigits = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.ROOT)
 private val HomeClockDate = DateTimeFormatter.ofPattern("uuuu年M月d日 EEEE", Locale.JAPAN)
 

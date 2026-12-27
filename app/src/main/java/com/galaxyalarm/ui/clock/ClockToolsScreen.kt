@@ -26,7 +26,6 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,7 +51,6 @@ import com.galaxyalarm.timer.TimerController
 import com.galaxyalarm.timer.TimerEntry
 import com.galaxyalarm.timer.TimerHistoryEntry
 import com.galaxyalarm.ui.AlarmRow
-import com.galaxyalarm.ui.MainViewModel
 import com.galaxyalarm.ui.TimeFormat
 import com.galaxyalarm.ui.components.PillLevel
 import com.galaxyalarm.ui.components.SectionCard
@@ -61,7 +59,6 @@ import com.galaxyalarm.ui.components.WheelPicker
 import com.galaxyalarm.ui.components.pickerBand
 import com.galaxyalarm.ui.theme.Accent
 import com.galaxyalarm.ui.theme.AccentDim
-import com.galaxyalarm.ui.theme.AmColor
 import com.galaxyalarm.ui.theme.Chronograph
 import com.galaxyalarm.ui.theme.Danger
 import com.galaxyalarm.ui.theme.Instrument
@@ -145,38 +142,6 @@ internal fun UpcomingAlarmTile(row: AlarmRow, onEditAlarm: (Long) -> Unit) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-        }
-    }
-}
-
-/** アラームタブ上部に出す「現在時刻+次のアラーム」カード。 */
-@Composable
-fun NowAndNextAlarmCard(vm: MainViewModel, onAddAlarm: () -> Unit) {
-    val nextAlarm by vm.nextAlarmRow.collectAsStateWithLifecycle()
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            now = System.currentTimeMillis()
-            delay(1000)
-        }
-    }
-    SectionCard(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(formatLocalDate(now), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(formatLocalTime(now), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
-                if (nextAlarm == null) {
-                    Text("次のアラーム: 予定なし", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    val row = nextAlarm!!
-                    Text(
-                        "次のアラーム: ${TimeFormat.nextTrigger(row.nextTriggerAt)} ・ ${row.alarm.label.ifBlank { row.groupName }}",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            TextButton(onClick = onAddAlarm) { Text("+ 追加") }
         }
     }
 }
@@ -459,12 +424,6 @@ private fun RowScope.TimerWheel(label: String, count: Int, value: Int, onChange:
             modifier = Modifier.padding(end = 6.dp))
     }
 }
-
-private fun formatLocalTime(millis: Long): String =
-    SimpleDateFormat("h:mm:ss a", Locale.JAPAN).format(millis)
-
-private fun formatLocalDate(millis: Long): String =
-    SimpleDateFormat("yyyy年M月d日 EEEE", Locale.JAPAN).format(millis)
 
 private fun formatTimeInZone(millis: Long, zoneId: String): String =
     SimpleDateFormat("h:mm a", Locale.JAPAN).apply {

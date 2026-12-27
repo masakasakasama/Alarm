@@ -111,11 +111,6 @@ class AlarmScheduler(
         }
     }
 
-    /** 1 アラームの次回発火を予約。成功なら true。 */
-    suspend fun scheduleAlarm(alarm: AlarmItem): Boolean {
-        return mutex.withLock { scheduleAlarmLocked(alarm) }
-    }
-
     /** Replace every existing occurrence for an edited alarm as one serialized operation. */
     suspend fun replaceAlarm(alarm: AlarmItem): Boolean = mutex.withLock { replaceAlarmUnderLock(alarm) }
 
@@ -124,21 +119,6 @@ class AlarmScheduler(
         val scheduled = scheduleAlarmLocked(alarm)
         if (scheduled) old.forEach { cancelOccurrenceLocked(it) }
         return scheduled
-    }
-
-    /** Keep the regular next occurrence and replace only an existing snooze retry. */
-    suspend fun replaceSnooze(
-        alarmId: Long,
-        groupId: Long,
-        triggerAt: Long,
-        snoozeCount: Int,
-    ): Boolean = mutex.withLock {
-        val old = occurrenceDao.getScheduledForAlarm(alarmId)
-            .filter { it.snoozeCount > 0 }
-        // 新予約を先に作り、成功した場合だけ旧スヌーズを消す。
-        val scheduled = scheduleOccurrenceLocked(alarmId, groupId, triggerAt, snoozeCount)
-        if (scheduled) old.forEach { cancelOccurrenceLocked(it) }
-        scheduled
     }
 
     private suspend fun scheduleAlarmLocked(alarm: AlarmItem): Boolean {
@@ -228,9 +208,6 @@ class AlarmScheduler(
     internal suspend fun cancelAlarmUnderLock(alarmId: Long) {
         occurrenceDao.getScheduledForAlarm(alarmId).forEach { cancelOccurrenceLocked(it) }
     }
-
-    /** グループ単位の予約をキャンセル。 */
-    suspend fun cancelGroup(groupId: Long) = mutex.withLock { cancelGroupUnderLock(groupId) }
 
     internal suspend fun cancelGroupUnderLock(groupId: Long) {
         occurrenceDao.getScheduledForGroup(groupId).forEach { cancelOccurrenceLocked(it) }

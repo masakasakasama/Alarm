@@ -663,31 +663,6 @@ class RomancecarAlarmSlotsTest {
         assertTrue(repo.getAlarms().all { it.groupId == target.id && !it.enabled })
     }
 
-    @Test fun upgradeMergesDifferentDatesAndPhasesAtSameTimeAndClearsLabel() = runBlocking {
-        val group = db.groupDao().insert(AlarmGroup(name = RomancecarAlarmImporter.PREVIOUS_GROUP))
-        val first = db.alarmDao().insert(legacy(group, "2026/10/23"))
-        db.alarmDao().insert(legacy(group, "2026/10/24", departure = false))
-        assertEquals(setOf(first), repo.consolidateRomancecarSlots())
-        val single = repo.getAlarms().single()
-        assertEquals(first, single.id)
-        assertEquals("", single.label)
-        assertFalse(single.enabled)
-        assertTrue(repo.consolidateRomancecarSlots().isEmpty())
-    }
-
-    @Test fun upgradeReusesManualSilentSlotAndKeepsOtherManualAlarmsOff() = runBlocking {
-        val group = db.groupDao().insert(AlarmGroup(name = RomancecarAlarmImporter.GROUP))
-        val old = db.groupDao().insert(AlarmGroup(name = RomancecarAlarmImporter.LEGACY_GROUP))
-        val manual = db.alarmDao().insert(legacy(group, "").copy(label = ""))
-        val unrelated = db.alarmDao().insert(legacy(group, "").copy(label = "", minute = 20))
-        db.alarmDao().insert(legacy(old, "2026/10/23").copy(enabled = true))
-        assertEquals(setOf(manual), repo.consolidateRomancecarSlots())
-        assertEquals(2, repo.getAlarms().size)
-        assertTrue(repo.getAlarm(manual)!!.enabled)
-        assertFalse(repo.getAlarm(unrelated)!!.enabled)
-        assertEquals("", repo.getAlarm(manual)!!.label)
-    }
-
     @Test fun selectionUsesTimeAndGroupWithoutOverwritingRepeatingOrAudibleAlarms() {
         val base = legacy(1, "").copy(id = 10, label = "")
         val repeat = base.copy(id = 1, weekdaysMask = 1)

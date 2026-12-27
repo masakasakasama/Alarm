@@ -86,15 +86,6 @@ object RomancecarAutomation {
             (code?.let { " [$it]" } ?: "")
     }
 
-    fun matchesBooking(previousLabel: String, nextLabel: String, stationRaw: String, departure: Boolean = false): Boolean {
-        val code = bookingCode(stationRaw)
-        if (code != null) {
-            return previousLabel.endsWith(" [$code]") &&
-                previousLabel.startsWith(if (departure) "ロマンスカー乗車3分前 " else "ロマンスカー到着3分前 ")
-        }
-        return previousLabel == nextLabel
-    }
-
     private fun generateToken(): String {
         val bytes = ByteArray(32).also(SecureRandom()::nextBytes)
         return Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)

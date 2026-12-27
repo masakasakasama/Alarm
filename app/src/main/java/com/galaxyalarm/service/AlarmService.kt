@@ -31,8 +31,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 /**
@@ -569,7 +567,5 @@ class AlarmService : Service() {
         private const val TAG = "AlarmService"
         private const val TEST_OCCURRENCE_ID = -2000L
         private const val OUTPUT_START_TIMEOUT_MS = 8_000L
-        private val timeFmt = SimpleDateFormat("HH:mm", Locale.JAPAN)
-        fun fmt(t: Long) = timeFmt.format(Date(t))
     }
 }

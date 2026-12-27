@@ -9,7 +9,6 @@ import com.galaxyalarm.backup.GitHubBackupClient
 import com.galaxyalarm.backup.GitHubBackupStore
 import com.galaxyalarm.data.entity.AlarmGroup
 import com.galaxyalarm.data.entity.AlarmItem
-import com.galaxyalarm.data.model.Weekdays
 import com.galaxyalarm.data.repo.AlarmRepository
 import com.galaxyalarm.reliability.ReliabilityReport
 import com.galaxyalarm.widget.NextAlarmWidgetProvider
@@ -162,19 +161,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteAlarm(alarm: AlarmItem) = viewModelScope.launch { repo.deleteAlarm(alarm); refreshWidgets(); runCheck(); backupIfConfigured() }
 
-    /** アラームを複製(長押し用)。同じグループに同設定のコピーを作る。 */
-    fun duplicateAlarm(alarm: AlarmItem) = viewModelScope.launch {
-        val result = repo.saveAlarmChecked(alarm.copy(id = 0L))
-        if (result.duplicateOf != null) {
-            Toast.makeText(appContext, "同じ設定のアラームがすでにあります", Toast.LENGTH_LONG).show()
-            return@launch
-        }
-        if (!result.scheduled) {
-            Toast.makeText(appContext, "複製したアラームを予約できませんでした", Toast.LENGTH_LONG).show()
-        }
-        refreshWidgets(); runCheck(); backupIfConfigured()
-    }
-
     /** 権限付与後など、全再スケジュール。 */
     fun rescheduleAll() = viewModelScope.launch { repo.rescheduleAll("ui-request"); refreshWidgets(); runCheck() }
 
@@ -205,14 +191,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val upcomingAlarmRows: StateFlow<List<AlarmRow>> = alarmRows
         .map(::sortedUpcomingAlarms)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    val nextAlarmRow: StateFlow<AlarmRow?> = upcomingAlarmRows
-        .map { it.firstOrNull() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
-
-    companion object {
-        fun weekdayLabel(mask: Int) = Weekdays.label(mask)
-    }
 }
 
 /** Only show verified future reservations, including pending snoozes. */

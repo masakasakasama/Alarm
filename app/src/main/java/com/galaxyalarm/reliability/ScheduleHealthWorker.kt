@@ -3,8 +3,6 @@ package com.galaxyalarm.reliability
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.ExistingWorkPolicy
-import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -58,15 +56,6 @@ class ScheduleHealthWorker(
             ).setInputData(workDataOf(KEY_REASON to "periodic-health")).build()
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 PERIODIC_NAME, ExistingPeriodicWorkPolicy.UPDATE, req
-            )
-        }
-
-        fun runSoon(context: Context, reason: String) {
-            val req = OneTimeWorkRequestBuilder<ScheduleHealthWorker>()
-                .setInputData(workDataOf(KEY_REASON to reason))
-                .build()
-            WorkManager.getInstance(context).enqueueUniqueWork(
-                IMMEDIATE_NAME, ExistingWorkPolicy.REPLACE, req
             )
         }
     }

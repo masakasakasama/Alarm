@@ -93,8 +93,6 @@ interface ScheduledOccurrenceDao {
     suspend fun getById(id: Long): ScheduledOccurrence?
     @Query("SELECT * FROM scheduled_occurrences WHERE requestCode = :rc LIMIT 1")
     suspend fun getByRequestCode(rc: Int): ScheduledOccurrence?
-    @Query("SELECT * FROM scheduled_occurrences WHERE status = :status")
-    suspend fun getByStatus(status: OccurrenceStatus): List<ScheduledOccurrence>
     @Query("SELECT * FROM scheduled_occurrences WHERE alarmId = :alarmId AND status = 'SCHEDULED'")
     suspend fun getScheduledForAlarm(alarmId: Long): List<ScheduledOccurrence>
     @Query("SELECT * FROM scheduled_occurrences WHERE groupId = :groupId AND status = 'SCHEDULED'")
@@ -103,8 +101,6 @@ interface ScheduledOccurrenceDao {
     suspend fun getAllScheduled(): List<ScheduledOccurrence>
     @Query("SELECT * FROM scheduled_occurrences WHERE status = 'SCHEDULED' ORDER BY triggerAtMillis")
     fun observeScheduled(): Flow<List<ScheduledOccurrence>>
-    @Query("SELECT MAX(requestCode) FROM scheduled_occurrences")
-    suspend fun maxRequestCode(): Int?
     @Query("UPDATE scheduled_occurrences SET status = :status, updatedAt = :now WHERE id = :id")
     suspend fun setStatus(id: Long, status: OccurrenceStatus, now: Long)
     @Query("DELETE FROM scheduled_occurrences WHERE status IN ('FIRED','CANCELED','FAILED') AND updatedAt < :before")

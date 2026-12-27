@@ -78,8 +78,6 @@ class AlarmRepository(
         enableGroupForAlarm(alarm.groupId)
         true
     }
-    suspend fun alarmCount() = alarmDao.count()
-    suspend fun groupCount() = getVisibleGroups().size
     suspend fun latestLog() = logDao.latest()
     fun hasSystemReservation(occurrence: ScheduledOccurrence) =
         scheduler.hasSystemReservation(occurrence)
@@ -264,9 +262,6 @@ class AlarmRepository(
             }
         }
     }
-
-    /** Compatibility wrapper for callers that only need the id. */
-    suspend fun saveAlarm(item: AlarmItem): Long = saveAlarmChecked(item).alarmId
 
     /**
      * ONで保存する場合は、OS予約成功を確認してから enabled=true を永続化する。
@@ -476,53 +471,6 @@ class AlarmRepository(
                 groupDao.delete(source)
             }
         } }
-    }
-
-    /** Upgrade old dated Romancecar rows without merging unrelated manual/repeating alarms. */
-    suspend fun consolidateRomancecarSlots(): Set<Long> = saveMutex.withLock {
-        val groups = groupDao.getAll()
-        val sourceGroups = groups.filter {
-            it.name == RomancecarAlarmImporter.GROUP ||
-                it.name == RomancecarAlarmImporter.SHORT_GROUP ||
-                it.name == RomancecarAlarmImporter.PREVIOUS_GROUP ||
-                it.name == RomancecarAlarmImporter.LEGACY_GROUP
-        }.mapTo(mutableSetOf()) { it.id }
-        val alarms = alarmDao.getAll()
-        val legacy = alarms.filter {
-            it.groupId in sourceGroups && RomancecarAlarmSlots.isLegacyLabel(it.label) &&
-                RomancecarAlarmSlots.isSilentOneTime(it)
-        }
-        if (legacy.isEmpty()) return@withLock emptySet()
-        val groupId = groups.firstOrNull { it.name == RomancecarAlarmImporter.SHORT_GROUP }?.id
-            ?: groups.firstOrNull { it.name == RomancecarAlarmImporter.GROUP }?.id
-            ?: addGroup(RomancecarAlarmImporter.GROUP)
-        val managedIds = mutableSetOf<Long>()
-        for ((time, oldRows) in legacy.groupBy { it.hour to it.minute }) {
-            val manual = alarms.filter {
-                it.groupId == groupId && it.hour == time.first && it.minute == time.second &&
-                    RomancecarAlarmSlots.isSilentOneTime(it) && !RomancecarAlarmSlots.isLegacyLabel(it.label)
-            }
-            val keeper = (manual.ifEmpty { oldRows }).sortedWith(
-                compareByDescending<AlarmItem> { it.enabled }.thenBy { it.id }
-            ).first()
-            val updated = keeper.copy(
-                groupId = groupId,
-                label = if (RomancecarAlarmSlots.isLegacyLabel(keeper.label)) "" else keeper.label,
-                enabled = keeper.enabled || oldRows.any { it.enabled },
-            )
-            if (updated.enabled) {
-                enableGroupForAlarm(groupId)
-                check(scheduler.replaceAlarm(updated)) { "Could not migrate Romancecar alarm" }
-            }
-            val duplicates = oldRows.filter { it.id != keeper.id }
-            database.withTransaction {
-                alarmDao.update(updated)
-                duplicates.forEach { alarmDao.delete(it) }
-            }
-            duplicates.forEach { scheduler.cancelAlarm(it.id) }
-            if (manual.isEmpty() || !keeper.enabled && updated.enabled) managedIds += keeper.id
-        }
-        managedIds
     }
 
     suspend fun deleteAlarm(item: AlarmItem) = userMutex.withLock {

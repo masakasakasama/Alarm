@@ -5,9 +5,6 @@ import com.galaxyalarm.data.model.SoundMode
 
 /** Visible alarms are reusable HH:mm slots; booking identity never belongs in their label. */
 object RomancecarAlarmSlots {
-    fun isLegacyLabel(label: String): Boolean =
-        label.startsWith("ロマンスカー乗車3分前 ") || label.startsWith("ロマンスカー到着3分前 ")
-
     fun isSilentOneTime(alarm: AlarmItem): Boolean =
         alarm.weekdaysMask == 0 && alarm.soundMode != SoundMode.SOUND
 
