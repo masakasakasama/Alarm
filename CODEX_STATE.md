@@ -81,3 +81,10 @@ Updated at: 2026-10-13
 - 同期が登録したアラームの時刻や音を変えて保存すると、同期の管理から外し、その回を元の時刻・鳴り方で再登録しない。予約取消やメール削除では消えなくなる。
 - 未対応: 音を変えずにグループだけ・曜日だけを変えた同期アラームは従来どおり。
 - 画面テスト(`SoundModeSelectorTest`)はSDK 34で動かす。他のテストと共有するSDK 28の環境ではComposeがidleにならない。
+
+## 2026-12-27: 挙動を変えないリファクタリング（未リリース・作業ブランチのみ）
+- 同期: 約340行の1関数を分割。入口=`RomancecarAlarmImporter`、保存=`RomancecarSyncStore`、規則=`RomancecarSlotRules`、状態=`RomancecarSyncState`、工程=`Romancecar{SilentSlot,SoundPoint}Sync`と`RomancecarWithdrawal`。処理順と保存のタイミングは変更なし。
+- 同期Workerは通信(`RomancecarFeedClient`)・解析(`RomancecarFeed`)・設定(`RomancecarDirectSyncSettings`)に分割。
+- リポジトリ: `AlarmBackupJson`、`ImagePresets`、`ImportedSlotMaintenance`、`AlarmItemRules`を分離。ロックは`AlarmRepository`が持つ。
+- 未使用コードを削除。画面の独立部品を別ファイルへ移動。バックアップとプリセットの固定テストを追加。
+- 対象外: `AlarmService`(鳴動の中核。実機なしで触らない)、設定・編集画面の本体の分解。
