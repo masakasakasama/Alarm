@@ -88,3 +88,4 @@ Updated at: 2026-10-13
 - リポジトリ: `AlarmBackupJson`、`ImagePresets`、`ImportedSlotMaintenance`、`AlarmItemRules`を分離。ロックは`AlarmRepository`が持つ。
 - 未使用コードを削除。画面の独立部品を別ファイルへ移動。バックアップとプリセットの固定テストを追加。
 - 対象外: `AlarmService`(鳴動の中核。実機なしで触らない)、設定・編集画面の本体の分解。
+- 公開時の初回mainビルドは、Maven Centralの429で依存の取得に失敗した(コードは同じ版がブランチCIで成功)。再実行権限がないため、この追記コミットで再ビルドした。
