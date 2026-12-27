@@ -129,7 +129,7 @@ object RomancecarAlarmImporter {
             now = now,
             ownership = SlotOwnership(store),
             groups = repository.getGroups().toMutableList(),
-            allUpcoming = (events + other).filter { it.atMs > now && it.atMs <= now + LOOK_AHEAD_MS },
+            allUpcoming = (events + other).filter { it.atMs > now && it.atMs <= now + RomancecarSlotRules.LOOK_AHEAD_MS },
         )
 
         if (!RomancecarSilentSlotSync(state).arm()) return false
@@ -160,5 +160,4 @@ object RomancecarAlarmImporter {
     private const val MAX_EVENTS = 240
     private const val MAX_DELETIONS = 60
     private const val MAX_STATION_LENGTH = 100
-    private const val LOOK_AHEAD_MS = 45L * 24 * 60 * 60_000
 }

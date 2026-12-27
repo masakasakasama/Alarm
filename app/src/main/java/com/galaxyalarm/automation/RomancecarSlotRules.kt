@@ -15,6 +15,9 @@ internal object RomancecarSlotRules {
     /** An alarm rings this long before the time written in the booking or mail. */
     const val LEAD_MS = 180_000L
 
+    /** Feed entries further ahead than this are ignored. */
+    const val LOOK_AHEAD_MS = 45L * 24 * 60 * 60_000
+
     /** Two instants closer than this are the same ring. */
     const val SAME_RING_MS = 60_000L
 
