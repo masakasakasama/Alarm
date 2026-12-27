@@ -1,7 +1,6 @@
 package com.galaxyalarm.data.repo
 
 import com.galaxyalarm.automation.RomancecarAlarmImporter
-import com.galaxyalarm.automation.RomancecarAlarmSlots
 import com.galaxyalarm.data.dao.AlarmEventLogDao
 import com.galaxyalarm.data.dao.AlarmGroupDao
 import com.galaxyalarm.data.dao.AlarmItemDao
@@ -14,8 +13,6 @@ import com.galaxyalarm.data.entity.ScheduledOccurrence
 import com.galaxyalarm.data.model.SILENT_GROUP_NAME
 import com.galaxyalarm.data.model.isSilentGroup
 import com.galaxyalarm.data.model.SoundMode
-import com.galaxyalarm.data.model.VibrationPattern
-import com.galaxyalarm.data.model.AlarmDefinitionKey
 import com.galaxyalarm.data.model.Weekdays
 import com.galaxyalarm.data.model.validateForSave
 import com.galaxyalarm.ring.ActiveAlarms
@@ -45,6 +42,7 @@ class AlarmRepository(
     private val manualOff: ManualOffStore = ManualOffStore(scheduler.context),
 ) {
     private val saveMutex = Mutex()
+    private val importedSlots = ImportedSlotMaintenance(database, alarmDao, occurrenceDao, scheduler)
 
     /** 利用者の操作と自動同期を直列化する。両方取る場合は必ず saveMutex より先。 */
     private val userMutex = Mutex()
@@ -70,6 +68,9 @@ class AlarmRepository(
     suspend fun getGroup(id: Long) = groupDao.getById(id)
     suspend fun getAllScheduled() = occurrenceDao.getAllScheduled()
     suspend fun enabledCountInGroup(groupId: Long) = alarmDao.enabledCountInGroup(groupId)
+
+    private fun ungroupedIds(groups: Collection<AlarmGroup>): Set<Long> =
+        groups.filter { isDefaultGroupName(it.name) }.mapTo(mutableSetOf()) { it.id }
 
     /** An active automatic slot must not remain inside a disabled group. */
     suspend fun ensureGroupEnabledForActiveAlarm(alarmId: Long): Boolean = saveMutex.withLock {
@@ -184,56 +185,15 @@ class AlarmRepository(
     }
 
     suspend fun ensureImagePresetGroups(): Pair<Int, Int> {
-        val presets = listOf(
-            PresetGroup("電車内", listOf(
-                PresetAlarm(0, 45),
-                PresetAlarm(7, 48),
-                PresetAlarm(8, 30, "ロマンスカー"),
-                PresetAlarm(9, 30),
-                PresetAlarm(12, 0),
-                PresetAlarm(12, 59),
-                PresetAlarm(13, 0),
-            )),
-            PresetGroup("ロマ 8:31発", listOf(
-                PresetAlarm(7, 15),
-                PresetAlarm(7, 20),
-                PresetAlarm(7, 25),
-                PresetAlarm(7, 40),
-                PresetAlarm(8, 28),
-                PresetAlarm(9, 23, "音なし", SoundMode.VIBRATE_ONLY),
-            )),
-            PresetGroup("ホテル", listOf(
-                PresetAlarm(8, 46),
-                PresetAlarm(8, 50),
-                PresetAlarm(8, 55),
-                PresetAlarm(9, 0),
-                PresetAlarm(9, 15),
-            )),
-            PresetGroup("在宅", listOf(
-                PresetAlarm(8, 35),
-                PresetAlarm(8, 40),
-                PresetAlarm(8, 45),
-                PresetAlarm(12, 58),
-            )),
-            PresetGroup("午前在宅", listOf(
-                PresetAlarm(8, 15),
-                PresetAlarm(8, 20),
-                PresetAlarm(8, 25),
-                PresetAlarm(8, 30),
-            )),
-            // 飛行機(フライト用)。時刻は未定のため空グループとして用意。
-            PresetGroup("飛行機", emptyList()),
-        )
-
         return saveMutex.withLock {
             database.withTransaction {
                 val groupsByName = groupDao.getAll().associateBy { it.name }.toMutableMap()
-                val ungroupedIds = groupsByName.values.filter { isDefaultGroupName(it.name) }.mapTo(mutableSetOf()) { it.id }
+                val ungroupedIds = ungroupedIds(groupsByName.values)
                 val alarms = alarmDao.getAll().toMutableList()
                 var insertedGroups = 0
                 var insertedAlarms = 0
 
-                presets.forEachIndexed { index, preset ->
+                IMAGE_PRESET_GROUPS.forEachIndexed { index, preset ->
                     val group = groupsByName[preset.name] ?: run {
                         val id = groupDao.insert(
                             AlarmGroup(name = preset.name, enabled = true, sortOrder = groupsByName.size + index)
@@ -285,51 +245,59 @@ class AlarmRepository(
         result
     }
 
-    private fun AlarmItem.isAudible() = withSafeSoundMode().soundMode == SoundMode.SOUND
-
     /** 自動同期用の保存。手動OFFの記録を消さない。 */
     suspend fun saveAlarmByAutomation(item: AlarmItem): AlarmSaveResult = saveMutex.withLock {
         val normalized = item.withSafeSoundMode().copy(
             ringtoneUri = item.ringtoneUri?.takeIf(String::isNotBlank)
         )
         normalized.validateForSave()?.let { return@withLock AlarmSaveResult(item.id, false, error = it) }
-        val wantsEnabled = normalized.enabled
         val now = System.currentTimeMillis()
-        val ungroupedIds = groupDao.getAll().filter { isDefaultGroupName(it.name) }.mapTo(mutableSetOf()) { it.id }
+        val ungroupedIds = ungroupedIds(groupDao.getAll())
         if (groupDao.getById(normalized.groupId) == null) {
             return@withLock AlarmSaveResult(item.id, false, error = "選択したグループが見つかりません。")
         }
 
-        if (!wantsEnabled) {
-            val preview = database.withTransaction {
-                val current = if (normalized.id > 0L) alarmDao.getById(normalized.id) else null
-                if (normalized.id > 0L && current == null) return@withTransaction SaveCheck.Invalid
-                val duplicate = findDuplicate(alarmDao.getAll(), normalized, ungroupedIds, normalized.id)
-                if (duplicate != null) return@withTransaction SaveCheck.Duplicate(duplicate.id)
-                SaveCheck.Ready
-            }
-            when (preview) {
-                is SaveCheck.Duplicate -> return@withLock AlarmSaveResult(item.id, false, duplicateOf = preview.id)
-                SaveCheck.Invalid -> return@withLock AlarmSaveResult(item.id, false, error = "アラームが見つかりません。")
-                else -> Unit
-            }
-            if (normalized.id > 0L) scheduler.cancelAlarm(normalized.id)
-            val saved = database.withTransaction {
-                val duplicate = findDuplicate(alarmDao.getAll(), normalized, ungroupedIds, normalized.id)
-                if (duplicate != null) return@withTransaction SaveCheck.Duplicate(duplicate.id)
-                val id = if (normalized.id == 0L) alarmDao.insert(normalized.copy(enabled = false))
-                else {
-                    alarmDao.update(normalized.copy(enabled = false, updatedAt = now))
-                    normalized.id
-                }
-                SaveCheck.Saved(id)
-            }
-            return@withLock saved.toResult()
-        }
+        if (normalized.enabled) saveEnabled(item, normalized, ungroupedIds, now)
+        else saveDisabled(item, normalized, ungroupedIds, now)
+    }
 
+    /** OFFでの保存。予約を取り消してから反映する。呼び出し側が saveMutex を持つ。 */
+    private suspend fun saveDisabled(
+        item: AlarmItem, normalized: AlarmItem, ungroupedIds: Set<Long>, now: Long,
+    ): AlarmSaveResult {
+        val preview = database.withTransaction {
+            val current = if (normalized.id > 0L) alarmDao.getById(normalized.id) else null
+            if (normalized.id > 0L && current == null) return@withTransaction SaveCheck.Invalid
+            val duplicate = findDuplicate(alarmDao.getAll(), normalized, ungroupedIds, normalized.id)
+            if (duplicate != null) return@withTransaction SaveCheck.Duplicate(duplicate.id)
+            SaveCheck.Ready
+        }
+        when (preview) {
+            is SaveCheck.Duplicate -> return AlarmSaveResult(item.id, false, duplicateOf = preview.id)
+            SaveCheck.Invalid -> return AlarmSaveResult(item.id, false, error = "アラームが見つかりません。")
+            else -> Unit
+        }
+        if (normalized.id > 0L) scheduler.cancelAlarm(normalized.id)
+        val saved = database.withTransaction {
+            val duplicate = findDuplicate(alarmDao.getAll(), normalized, ungroupedIds, normalized.id)
+            if (duplicate != null) return@withTransaction SaveCheck.Duplicate(duplicate.id)
+            val id = if (normalized.id == 0L) alarmDao.insert(normalized.copy(enabled = false))
+            else {
+                alarmDao.update(normalized.copy(enabled = false, updatedAt = now))
+                normalized.id
+            }
+            SaveCheck.Saved(id)
+        }
+        return saved.toResult()
+    }
+
+    /** ONでの保存。OS予約が成功してから enabled=true にする。呼び出し側が saveMutex を持つ。 */
+    private suspend fun saveEnabled(
+        item: AlarmItem, normalized: AlarmItem, ungroupedIds: Set<Long>, now: Long,
+    ): AlarmSaveResult {
         val current = if (normalized.id > 0L) alarmDao.getById(normalized.id) else null
         if (normalized.id > 0L && current == null) {
-            return@withLock AlarmSaveResult(normalized.id, false, error = "編集対象のアラームが見つかりません。")
+            return AlarmSaveResult(normalized.id, false, error = "編集対象のアラームが見つかりません。")
         }
         val candidate = normalized.copy(enabled = true, updatedAt = now)
         val checked = database.withTransaction {
@@ -343,8 +311,8 @@ class AlarmRepository(
             }
         }
         when (checked) {
-            is SaveCheck.Duplicate -> return@withLock AlarmSaveResult(item.id, false, duplicateOf = checked.id)
-            SaveCheck.Invalid -> return@withLock AlarmSaveResult(item.id, false, error = "編集対象のアラームが見つかりません。")
+            is SaveCheck.Duplicate -> return AlarmSaveResult(item.id, false, duplicateOf = checked.id)
+            SaveCheck.Invalid -> return AlarmSaveResult(item.id, false, error = "編集対象のアラームが見つかりません。")
             else -> Unit
         }
 
@@ -359,12 +327,12 @@ class AlarmRepository(
                 runCatching { scheduler.cancelAlarm(id) }
                 database.withTransaction { alarmDao.getById(id)?.let { alarmDao.delete(it) } }
             }
-            return@withLock AlarmSaveResult(if (checked is SaveCheck.Staged) 0L else id, false)
+            return AlarmSaveResult(if (checked is SaveCheck.Staged) 0L else id, false)
         }
 
         try {
             database.withTransaction { alarmDao.update(scheduledAlarm) }
-            AlarmSaveResult(id, true)
+            return AlarmSaveResult(id, true)
         } catch (error: Exception) {
             runCatching {
                 if (current?.enabled == true) scheduler.replaceAlarm(current) else scheduler.cancelAlarm(id)
@@ -374,19 +342,6 @@ class AlarmRepository(
             }
             throw error
         }
-    }
-
-    private suspend fun findDuplicate(
-        existing: List<AlarmItem>,
-        candidate: AlarmItem,
-        ungroupedIds: Set<Long>,
-        excludingId: Long,
-    ): AlarmItem? {
-        fun key(alarm: AlarmItem) = AlarmDefinitionKey.from(
-            alarm.withSafeSoundMode(),
-            groupIdentity = if (alarm.groupId in ungroupedIds) UNGROUPED_IDENTITY else alarm.groupId,
-        )
-        return existing.firstOrNull { it.id != excludingId && key(it) == key(candidate) }
     }
 
     private sealed interface SaveCheck {
@@ -409,14 +364,9 @@ class AlarmRepository(
      * An enabled alarm wins so an update never silently disables a working alarm.
      */
     suspend fun consolidateExactDuplicates(automationIds: Set<Long> = emptySet()): Int = saveMutex.withLock {
-        val groups = groupDao.getAll()
-        val ungroupedIds = groups.filter { isDefaultGroupName(it.name) }.mapTo(mutableSetOf()) { it.id }
-        fun key(alarm: AlarmItem) = AlarmDefinitionKey.from(
-            alarm.withSafeSoundMode(),
-            groupIdentity = if (alarm.groupId in ungroupedIds) UNGROUPED_IDENTITY else alarm.groupId,
-        )
+        val ungroupedIds = ungroupedIds(groupDao.getAll())
         val duplicates = alarmDao.getAll()
-            .groupBy(::key)
+            .groupBy { it.definitionKey(ungroupedIds) }
             .values
             // Let the importer choose the original row before removing imported copies.
             .filter { matches -> matches.size > 1 && matches.none { it.id in automationIds } }
@@ -436,7 +386,7 @@ class AlarmRepository(
         duplicates.size
     }
 
-    /** Merge the duplicate 8:31 groups without replacing OS reservations or snoozes. */
+    /** Move one alarm and its pending reservations without replacing them. */
     suspend fun moveAlarmToGroup(alarmId: Long, targetId: Long): Boolean = saveMutex.withLock {
         scheduler.withSchedulingLock {
             database.withTransaction {
@@ -501,7 +451,7 @@ class AlarmRepository(
 
     private suspend fun manualOffEntry(alarm: AlarmItem): ManualOffStore.Entry? {
         if (!alarm.enabled || Weekdays.isRepeating(alarm.weekdaysMask)) return null
-        if (ActiveAlarms.stack.value.any { it.alarmId == alarm.id }) return null
+        if (ActiveAlarms.isRinging(alarm.id)) return null
         val now = System.currentTimeMillis()
         val pending = occurrenceDao.getScheduledForAlarm(alarm.id)
         // スヌーズだけが残っている場合、その回はもう鳴った後なので、翌日分を止めない。
@@ -525,79 +475,17 @@ class AlarmRepository(
     }
 
     /** Reuse a user's silent slot even if a previously imported duplicate exists. */
-    suspend fun activateExistingSilentSlot(alarmId: Long): Boolean = saveMutex.withLock {
-        scheduler.withSchedulingLock {
-            val old = alarmDao.getById(alarmId) ?: return@withSchedulingLock false
-            if (!RomancecarAlarmSlots.isSilentOneTime(old)) return@withSchedulingLock false
-            val pending = occurrenceDao.getScheduledForAlarm(old.id)
-            if (pending.any { it.snoozeCount > 0 || it.triggerAtMillis <= System.currentTimeMillis() + 90_000L } ||
-                com.galaxyalarm.ring.ActiveAlarms.stack.value.any { it.alarmId == old.id }) return@withSchedulingLock false
-            val candidate = old.withSafeSoundMode().copy(enabled = true, updatedAt = System.currentTimeMillis())
-            candidate.validateForSave()?.let { return@withSchedulingLock false }
-            enableGroupForAlarm(candidate.groupId)
-            if (!scheduler.replaceAlarmUnderLock(candidate)) return@withSchedulingLock false
-            try {
-                alarmDao.update(candidate)
-                true
-            } catch (error: Exception) {
-                runCatching { if (old.enabled) scheduler.replaceAlarmUnderLock(old) else scheduler.cancelAlarmUnderLock(old.id) }
-                throw error
-            }
-        }
-    }
+    suspend fun activateExistingSilentSlot(alarmId: Long): Boolean =
+        saveMutex.withLock { importedSlots.activate(alarmId) { enableGroupForAlarm(it) } }
 
     /** Only retire an imported duplicate after a matching replacement is safely scheduled. */
-    suspend fun retireImportedDuplicate(duplicateId: Long, keeperId: Long): Boolean = saveMutex.withLock {
-        scheduler.withSchedulingLock {
-            val old = alarmDao.getById(duplicateId) ?: return@withSchedulingLock false
-            val keeper = alarmDao.getById(keeperId) ?: return@withSchedulingLock false
-            if (old.id == keeper.id || old.groupId != keeper.groupId || old.hour != keeper.hour ||
-                old.minute != keeper.minute || old.label.isNotBlank() ||
-                !RomancecarAlarmSlots.isSilentOneTime(old) || !keeper.enabled ||
-                com.galaxyalarm.ring.ActiveAlarms.stack.value.any { it.alarmId == old.id }) return@withSchedulingLock false
-            val oldReservations = occurrenceDao.getScheduledForAlarm(old.id)
-            if (oldReservations.any { it.snoozeCount > 0 }) return@withSchedulingLock false
-            val now = System.currentTimeMillis()
-            val replacements = occurrenceDao.getScheduledForAlarm(keeper.id).filter {
-                it.snoozeCount == 0 && it.triggerAtMillis > now + 90_000L && scheduler.hasSystemReservation(it)
-            }
-            if (replacements.isEmpty()) return@withSchedulingLock false
-            if (old.enabled && (oldReservations.isEmpty() || oldReservations.any { previous ->
-                    previous.triggerAtMillis <= now + 90_000L || !scheduler.hasSystemReservation(previous) ||
-                        replacements.none { kotlin.math.abs(it.triggerAtMillis - previous.triggerAtMillis) < 60_000L }
-                })) return@withSchedulingLock false
-            scheduler.cancelAlarmUnderLock(old.id)
-            alarmDao.delete(old)
-            true
-        }
-    }
+    suspend fun retireImportedDuplicate(duplicateId: Long, keeperId: Long): Boolean =
+        saveMutex.withLock { importedSlots.retire(duplicateId, keeperId) }
 
     /** Clean up only inactive imported copies; never cancel a pending reservation here. */
     suspend fun pruneInactiveImportedDuplicates(groupIds: Set<Long>, managedIds: Set<Long>,
-        protectedIds: Set<Long>): Set<Long> = saveMutex.withLock {
-        scheduler.withSchedulingLock {
-            database.withTransaction {
-                val removed = mutableSetOf<Long>()
-                val candidates = alarmDao.getAll().filter {
-                    it.groupId in groupIds && RomancecarAlarmSlots.isSilentOneTime(it)
-                }.groupBy { Triple(it.groupId, it.hour, it.minute) }
-                for (matches in candidates.values.filter { it.size > 1 }) {
-                    val ordered = matches.sortedWith(compareBy<AlarmItem> { it.createdAt }.thenBy { it.id })
-                    val keeper = ordered.firstOrNull { it.id !in managedIds } ?: ordered.first()
-                    for (duplicate in ordered) {
-                        if (duplicate.id == keeper.id || duplicate.id !in managedIds ||
-                            duplicate.id in protectedIds || duplicate.enabled ||
-                            duplicate.label.isNotBlank() ||
-                            com.galaxyalarm.ring.ActiveAlarms.stack.value.any { it.alarmId == duplicate.id } ||
-                            occurrenceDao.getScheduledForAlarm(duplicate.id).isNotEmpty()) continue
-                        alarmDao.delete(duplicate)
-                        removed += duplicate.id
-                    }
-                }
-                removed
-            }
-        }
-    }
+        protectedIds: Set<Long>): Set<Long> =
+        saveMutex.withLock { importedSlots.pruneInactive(groupIds, managedIds, protectedIds) }
 
     private suspend fun setAlarmEnabledLocked(alarmId: Long, enabled: Boolean): Boolean {
         val alarm = alarmDao.getById(alarmId) ?: return false
@@ -638,45 +526,7 @@ class AlarmRepository(
         scheduler.recalculateRegularAlarms(reason)
     }
 
-    suspend fun exportBackupJson(): String {
-        val groups = groupDao.getAll()
-        val alarms = alarmDao.getAll()
-        val groupNames = groups.associate { it.id to it.name }
-        return JSONObject()
-            .put("schemaVersion", 1)
-            .put("exportedAt", System.currentTimeMillis())
-            .put("groups", JSONArray().apply {
-                groups.filterNot { isDefaultGroupName(it.name) }.forEach { group ->
-                    put(JSONObject()
-                        .put("localId", group.id)
-                        .put("name", group.name)
-                        .put("enabled", group.enabled)
-                        .put("sortOrder", group.sortOrder))
-                }
-            })
-            .put("alarms", JSONArray().apply {
-                alarms.forEach { alarm ->
-                    put(JSONObject()
-                        .put("groupLocalId", alarm.groupId)
-                        .put("groupName", groupNames[alarm.groupId] ?: DEFAULT_GROUP_NAME)
-                        .put("label", alarm.label)
-                        .put("hour", alarm.hour)
-                        .put("minute", alarm.minute)
-                        .put("weekdaysMask", alarm.weekdaysMask)
-                        .put("enabled", alarm.enabled)
-                        .put("soundMode", alarm.soundMode.name)
-                        .put("ringtoneUri", alarm.ringtoneUri)
-                        .put("vibrationEnabled", alarm.vibrationEnabled)
-                        .put("vibrationPattern", alarm.vibrationPattern.name)
-                        .put("snoozeEnabled", alarm.snoozeEnabled)
-                        .put("snoozeMinutes", alarm.snoozeMinutes)
-                        .put("maxSnoozeCount", alarm.maxSnoozeCount)
-                        .put("autoStopMinutes", alarm.autoStopMinutes)
-                        .put("fadeInSeconds", alarm.fadeInSeconds))
-                }
-            })
-            .toString()
-    }
+    suspend fun exportBackupJson(): String = AlarmBackupJson.encode(groupDao.getAll(), alarmDao.getAll())
 
     suspend fun mergeBackupJson(jsonText: String): Pair<Int, Int> = saveMutex.withLock {
         val json = JSONObject(jsonText)
@@ -716,7 +566,7 @@ class AlarmRepository(
                 groupIdMap[oldId] = local.id
             }
 
-            val ungroupedIds = groupDao.getAll().filter { isDefaultGroupName(it.name) }.mapTo(mutableSetOf()) { it.id }
+            val ungroupedIds = ungroupedIds(groupDao.getAll())
             val existingAlarms = alarmDao.getAll().toMutableList()
             val pendingScheduleIds = mutableListOf<Long>()
             var insertedAlarms = 0
@@ -726,32 +576,13 @@ class AlarmRepository(
                 val groupId = groupIdMap[alarmJson.optLong("groupLocalId", 0L)]
                     ?: groupsByName[groupName]?.id
                     ?: ensureDefaultGroup()
-                val desiredEnabled = alarmJson.optBoolean("enabled", true)
-                val ringtoneUri = if (alarmJson.isNull("ringtoneUri")) null
-                    else alarmJson.optString("ringtoneUri").takeIf(String::isNotBlank)
-                val item = AlarmItem(
-                    groupId = groupId,
-                    label = alarmJson.optString("label"),
-                    hour = alarmJson.optInt("hour"),
-                    minute = alarmJson.optInt("minute"),
-                    weekdaysMask = alarmJson.optInt("weekdaysMask"),
-                    enabled = desiredEnabled,
-                    soundMode = enumValueFromBackup(alarmJson.optString("soundMode"), SoundMode.SOUND),
-                    ringtoneUri = ringtoneUri,
-                    vibrationEnabled = alarmJson.optBoolean("vibrationEnabled", true),
-                    vibrationPattern = enumValueFromBackup(alarmJson.optString("vibrationPattern"), VibrationPattern.SHORT),
-                    snoozeEnabled = alarmJson.optBoolean("snoozeEnabled", true),
-                    snoozeMinutes = alarmJson.optInt("snoozeMinutes", 5),
-                    maxSnoozeCount = alarmJson.optInt("maxSnoozeCount", 3),
-                    autoStopMinutes = alarmJson.optInt("autoStopMinutes", 5),
-                    fadeInSeconds = alarmJson.optInt("fadeInSeconds", 0),
-                ).withSafeSoundMode()
+                val item = AlarmBackupJson.decodeAlarm(alarmJson, groupId)
                 item.validateForSave()?.let { throw IllegalArgumentException("バックアップの設定が不正です: $it") }
                 if (findDuplicate(existingAlarms, item, ungroupedIds, item.id) != null) continue
 
                 val id = alarmDao.insert(item.copy(enabled = false))
-                alarmDao.getById(id)?.let { existingAlarms += it.copy(enabled = desiredEnabled) }
-                if (desiredEnabled) pendingScheduleIds += id
+                alarmDao.getById(id)?.let { existingAlarms += it.copy(enabled = item.enabled) }
+                if (item.enabled) pendingScheduleIds += id
                 insertedAlarms += 1
             }
             ImportResult(insertedGroups, insertedAlarms, pendingScheduleIds)
@@ -780,34 +611,10 @@ class AlarmRepository(
         }
     }
 
-    private fun AlarmItem.withSafeSoundMode(): AlarmItem =
-        if (soundMode == SoundMode.SILENT || soundMode == SoundMode.VIBRATE_ONLY) {
-            copy(soundMode = SoundMode.VIBRATE_ONLY, vibrationEnabled = true)
-        } else {
-            this
-        }
-
-    private inline fun <reified T : Enum<T>> enumValueFromBackup(name: String, default: T): T =
-        if (name.isBlank()) default else runCatching { enumValueOf<T>(name) }
-            .getOrElse { throw IllegalArgumentException("バックアップに未対応の設定があります: $name") }
-
     private data class ImportResult(val insertedGroups: Int, val insertedAlarms: Int, val pendingScheduleIds: List<Long>)
-
-    private data class PresetGroup(
-        val name: String,
-        val alarms: List<PresetAlarm>,
-    )
-
-    private data class PresetAlarm(
-        val hour: Int,
-        val minute: Int,
-        val label: String = "",
-        val soundMode: SoundMode = SoundMode.SOUND,
-    )
 
     companion object {
         const val DEFAULT_GROUP_NAME = "グループなし"
-        private const val UNGROUPED_IDENTITY = Long.MIN_VALUE
         private val LEGACY_DEFAULT_GROUP_NAMES = setOf(
             DEFAULT_GROUP_NAME,
             "既定グループ",

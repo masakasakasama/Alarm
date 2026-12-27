@@ -96,7 +96,7 @@ object DeletionResult {
 fun describeDeletion(token: String, atMs: Long, result: String): String {
     val format = SimpleDateFormat("MM/dd HH:mm", Locale.JAPAN).apply { timeZone = TimeZone.getTimeZone("Asia/Tokyo") }
     val name = PointKind.fromToken(token)?.label ?: "全種別"
-    return "削除 ${format.format(Date(atMs - 180_000L))} $name → ${DeletionResult.label(result)}"
+    return "削除 ${format.format(Date(atMs - RomancecarSlotRules.LEAD_MS))} $name → ${DeletionResult.label(result)}"
 }
 
 /** Status line for a ring that was not registered because the user turned it off or deleted it. */

@@ -240,7 +240,7 @@ internal fun alarmDeletionsFromFeed(list: JSONArray?, now: Long): List<Romanceca
         if (token.isEmpty() || token.length > 20 || !token.all { it in 'a'..'z' }) {
             throw IllegalStateException("Invalid deletion kind")
         }
-        if (atMs - 180_000L <= now || atMs > now + 45L * 24L * 60L * 60_000L) continue
+        if (atMs - RomancecarSlotRules.LEAD_MS <= now || atMs > now + 45L * 24L * 60L * 60_000L) continue
         deletions += RomancecarAlarmImporter.Deletion(atMs, token, pointKindsForDeletion(token))
     }
     return deletions
@@ -303,9 +303,9 @@ internal fun romancecarEventsFromBooking(booking: JSONObject, now: Long): List<R
 
 /** Up to three upcoming point events as readable lines, plus a warning when a kind was unknown. */
 internal fun romancecarPointNote(events: List<RomancecarAlarmImporter.Event>, now: Long): String? {
-    val points = events.filter { it.hotelDeadline && it.atMs - 180_000L > now }.sortedBy { it.atMs }
+    val points = events.filter { it.hotelDeadline && it.atMs - RomancecarSlotRules.LEAD_MS > now }.sortedBy { it.atMs }
     if (points.isEmpty()) return null
-    val lines = points.take(3).map { describePoint(it.kind, it.atMs - 180_000L, it.kindFallback) }
+    val lines = points.take(3).map { describePoint(it.kind, it.atMs - RomancecarSlotRules.LEAD_MS, it.kindFallback) }
     val unknown = points.count { it.kindFallback }
     return (if (unknown > 0) listOf("警告: 未知の種別 ${unknown}件は音ありで登録") else emptyList())
         .plus(lines).joinToString("\n")
