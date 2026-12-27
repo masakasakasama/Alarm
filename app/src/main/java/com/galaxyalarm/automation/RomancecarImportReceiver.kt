@@ -5,11 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import com.galaxyalarm.AlarmApplication
-import com.galaxyalarm.data.entity.AlarmItem
-import com.galaxyalarm.data.model.SoundMode
-import com.galaxyalarm.data.model.VibrationPattern
-import com.galaxyalarm.widget.NextAlarmWidgetProvider
-import java.util.Calendar
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 
